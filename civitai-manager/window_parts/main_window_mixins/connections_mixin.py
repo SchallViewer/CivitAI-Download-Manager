@@ -8,6 +8,7 @@ class ConnectionsMixin:
         self.downloads_action.triggered.connect(self.show_downloads_panel)
         self.history_action.triggered.connect(self.show_history_panel)
         self.settings_action.triggered.connect(self.open_settings)
+        self.debugging_action.triggered.connect(self.open_debug_options)
         self.search_input.returnPressed.connect(self.handle_search_input)
         self.search_input.textChanged.connect(self.handle_search_text_changed)
 
