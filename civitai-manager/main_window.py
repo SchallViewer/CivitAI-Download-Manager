@@ -6,6 +6,7 @@ from api import CivitaiAPI
 from database import DatabaseManager
 from download_manager import DownloadManager
 from settings import SettingsManager
+from diagnostics_options import load_debug_options
 from constants import PRIMARY_COLOR, SECONDARY_COLOR, BACKGROUND_COLOR, CARD_BACKGROUND, TEXT_COLOR
 from window_parts.download_notifications import DownloadNotificationHandler
 from window_parts.model_utils import ModelDataUtils
@@ -76,6 +77,7 @@ class MainWindow(
         
         # Initialize modules
         self.settings_manager = settings_manager or SettingsManager()
+        load_debug_options(self.settings_manager)
         self.db_manager = DatabaseManager()
         self.api_key = self.settings_manager.get("api_key")
         self.api = CivitaiAPI(api_key=self.api_key)
