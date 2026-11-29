@@ -802,7 +802,9 @@ class RecoveryWorker(QThread):
                     # Store model metadata
                     try:
                         print(f"[DEBUG] Storing model metadata: {model_data.get('name', 'Unknown')}")
-                        self.db_manager.store_model(model_data, auto_commit=False)
+                        model_saved = self.db_manager.store_model(model_data, auto_commit=False)
+                        if not model_saved:
+                            raise RuntimeError("database rejected model metadata")
                         recovery_details.append("Model metadata stored")
                         print(f"[DEBUG] Model metadata stored successfully")
                     except Exception as e:
@@ -815,7 +817,15 @@ class RecoveryWorker(QThread):
                         trained_words = version_data.get('trainedWords', [])
                         print(f"[DEBUG] Storing version metadata: {version_data.get('name', 'Unknown')}")
                         print(f"[DEBUG] Trained words: {trained_words}")
-                        self.db_manager.store_version(version_data, auto_commit=False)
+                        version_saved = self.db_manager.store_version(
+                            version_data,
+                            auto_commit=False,
+                            file_path=file_path,
+                            file_sha256=file_hash,
+                            original_file_name=filename,
+                        )
+                        if not version_saved:
+                            raise RuntimeError("database rejected version or file metadata")
                         recovery_details.append("Version metadata stored")
                         print(f"[DEBUG] Version metadata stored successfully")
                     except Exception as e:

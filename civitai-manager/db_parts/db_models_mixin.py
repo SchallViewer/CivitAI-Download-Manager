@@ -1,5 +1,6 @@
 import json
-from .db_normalization import upsert_model, upsert_version
+import os
+from .db_normalization import upsert_files, upsert_model, upsert_version
 
 
 class DatabaseModelsMixin:
@@ -21,7 +22,14 @@ class DatabaseModelsMixin:
             print(f"Error storing model: {e}")
             return False
 
-    def store_version(self, version_data, auto_commit=True):
+    def store_version(
+        self,
+        version_data,
+        auto_commit=True,
+        file_path=None,
+        file_sha256=None,
+        original_file_name=None,
+    ):
         """Store version metadata in the database"""
         try:
             with self._lock:
@@ -30,6 +38,38 @@ class DatabaseModelsMixin:
                     if auto_commit:
                         self.conn.rollback()
                     return False
+                version_id = version_data.get('id')
+                file_entries = version_data.get('files')
+                path_matched = upsert_files(
+                    cursor,
+                    version_id,
+                    file_entries,
+                    path_hint=file_path,
+                    path_sha256=file_sha256,
+                    path_name=original_file_name or (os.path.basename(file_path) if file_path else None),
+                )
+                if file_path and not path_matched:
+                    hashes = {'SHA256': file_sha256} if file_sha256 else {}
+                    size_kb = (
+                        os.path.getsize(file_path) / 1024
+                        if os.path.isfile(file_path)
+                        else None
+                    )
+                    upsert_files(
+                        cursor,
+                        version_id,
+                        [{
+                            'name': original_file_name or os.path.basename(file_path),
+                            'type': 'Model',
+                            'sizeKB': size_kb,
+                            'format': os.path.splitext(file_path)[1].lstrip('.').lower() or None,
+                            'hashes': hashes,
+                            'primary': True,
+                        }],
+                        path_hint=file_path,
+                        path_sha256=file_sha256,
+                        path_name=original_file_name or os.path.basename(file_path),
+                    )
                 if auto_commit:
                     self.conn.commit()
                 return True

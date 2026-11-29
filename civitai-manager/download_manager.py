@@ -154,6 +154,8 @@ class PostProcessTask(QRunnable):
                             self.version,
                             image_paths=None,
                             file_path=self.file_path,
+                            file_sha256=self.task_metadata.get('file_sha256'),
+                            original_file_name=self.task_metadata.get('original_file_name'),
                         )
                     except Exception as e:
                         metadata_saved = False
@@ -273,6 +275,8 @@ class PostProcessTask(QRunnable):
                                     self.version,
                                     image_paths=saved_paths,
                                     file_path=self.file_path,
+                                    file_sha256=self.task_metadata.get('file_sha256'),
+                                    original_file_name=self.task_metadata.get('original_file_name'),
                                 )
                         except Exception as e:
                             _append_log(f"PostProcessTask.run: save_downloaded_model failed: {e}")

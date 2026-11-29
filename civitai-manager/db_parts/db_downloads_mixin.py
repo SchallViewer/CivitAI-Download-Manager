@@ -6,7 +6,15 @@ from .db_normalization import upsert_model, upsert_version, upsert_files, select
 
 
 class DatabaseDownloadsMixin:
-    def save_downloaded_model(self, model_data, version, image_paths=None, file_path=None):
+    def save_downloaded_model(
+        self,
+        model_data,
+        version,
+        image_paths=None,
+        file_path=None,
+        file_sha256=None,
+        original_file_name=None,
+    ):
         """Upsert model/version, store cached local images. image_paths: list of local image file paths."""
         try:
             cursor = self.conn.cursor()
@@ -26,7 +34,14 @@ class DatabaseDownloadsMixin:
                 if not upsert_version(cursor, version):
                     self.conn.rollback()
                     return False
-                upsert_files(cursor, version_id, version.get('files'), path_hint=file_path)
+                upsert_files(
+                    cursor,
+                    version_id,
+                    version.get('files'),
+                    path_hint=file_path,
+                    path_sha256=file_sha256,
+                    path_name=original_file_name or (os.path.basename(file_path) if file_path else None),
+                )
 
             if image_paths:
                 try:

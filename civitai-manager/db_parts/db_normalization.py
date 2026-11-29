@@ -1,4 +1,5 @@
 import json
+import os
 import unicodedata
 
 
@@ -264,15 +265,36 @@ def upsert_version(cursor, version_data):
     return True
 
 
-def upsert_files(cursor, version_id, file_entries, path_hint=None):
+def upsert_files(
+    cursor,
+    version_id,
+    file_entries,
+    path_hint=None,
+    path_sha256=None,
+    path_name=None,
+):
     if not isinstance(file_entries, list):
-        return
-    for file_entry in file_entries:
-        if not isinstance(file_entry, dict):
-            continue
+        return False
+    valid_entries = [entry for entry in file_entries if isinstance(entry, dict)]
+    path_matched = False
+    for file_entry in valid_entries:
         api_file_id = file_entry.get("id")
         hashes = file_entry.get("hashes") if isinstance(file_entry.get("hashes"), dict) else {}
         sha256 = hashes.get("SHA256") or file_entry.get("sha256")
+        entry_name = file_entry.get("name")
+        names_match = bool(
+            path_name and entry_name
+            and os.path.basename(str(path_name).replace("\\", "/")).casefold()
+            == os.path.basename(str(entry_name).replace("\\", "/")).casefold()
+        )
+        hashes_match = bool(
+            path_sha256 and sha256
+            and str(path_sha256).casefold() == str(sha256).casefold()
+        )
+        entry_path = None
+        if path_hint and (hashes_match or names_match or (len(valid_entries) == 1 and not path_sha256 and not path_name)):
+            entry_path = path_hint
+            path_matched = True
         size_kb = file_entry.get("sizeKB")
         if size_kb is None:
             size_kb = file_entry.get("size_kb")
@@ -324,7 +346,7 @@ def upsert_files(cursor, version_id, file_entries, path_hint=None):
                     file_entry.get("downloadUrl") or file_entry.get("download_url"),
                     1 if file_entry.get("primary") or file_entry.get("isPrimary") or file_entry.get("is_primary") else None,
                     sha256,
-                    path_hint,
+                    entry_path,
                     file_entry.get("pickleScan") or file_entry.get("pickle_scan"),
                     file_entry.get("virusScan") or file_entry.get("virus_scan"),
                     file_entry.get("scannedAt") or file_entry.get("scanned_at"),
@@ -363,9 +385,10 @@ def upsert_files(cursor, version_id, file_entries, path_hint=None):
                 file_entry.get("downloadUrl") or file_entry.get("download_url"),
                 1 if file_entry.get("primary") or file_entry.get("isPrimary") or file_entry.get("is_primary") else 0,
                 sha256,
-                path_hint,
+                entry_path,
                 file_entry.get("pickleScan") or file_entry.get("pickle_scan"),
                 file_entry.get("virusScan") or file_entry.get("virus_scan"),
                 file_entry.get("scannedAt") or file_entry.get("scanned_at"),
             ),
         )
+    return path_matched
