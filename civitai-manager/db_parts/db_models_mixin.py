@@ -1,6 +1,11 @@
 import json
 import os
-from .db_normalization import upsert_files, upsert_model, upsert_version
+from .db_normalization import (
+    load_version_payload,
+    upsert_files,
+    upsert_model,
+    upsert_version,
+)
 
 
 class DatabaseModelsMixin:
@@ -110,27 +115,17 @@ class DatabaseModelsMixin:
         try:
             with self._lock:
                 cur = self.conn.cursor()
-                cur.execute('''SELECT version_id, name, base_model, published_at, updated_at, raw_json FROM versions WHERE model_id=? ORDER BY published_at DESC, name ASC''', (model_id,))
+                cur.execute('''
+                    SELECT version_id, raw_json
+                    FROM versions
+                    WHERE model_id=?
+                    ORDER BY published_at DESC, name ASC
+                ''', (model_id,))
                 rows = cur.fetchall()
-                for (vid, name, base_model, pub, upd, meta_json) in rows:
-                    cur.execute('SELECT word FROM version_trained_words WHERE version_id=? ORDER BY position', (vid,))
-                    trained_words = [row[0] for row in cur.fetchall()]
-                    try:
-                        meta = json.loads(meta_json) if meta_json else {}
-                    except Exception:
-                        meta = {}
-                    v = {
-                        'id': vid,
-                        'name': name,
-                        'baseModel': base_model,
-                        'publishedAt': pub,
-                        'updatedAt': upd,
-                        'trainedWords': trained_words,
-                    }
-                    for k, val in meta.items():
-                        if k not in v:
-                            v[k] = val
-                    out.append(v)
+                out = [
+                    load_version_payload(cur, version_id, raw_json)
+                    for version_id, raw_json in rows
+                ]
         except Exception:
             pass
         return out

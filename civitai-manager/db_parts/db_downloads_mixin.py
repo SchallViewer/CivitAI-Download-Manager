@@ -2,7 +2,14 @@ import os
 import json
 import sqlite3
 from datetime import datetime
-from .db_normalization import upsert_model, upsert_version, upsert_files, select_main_tag
+from .db_normalization import (
+    load_model_payload,
+    load_version_payload,
+    upsert_model,
+    upsert_version,
+    upsert_files,
+    select_main_tag,
+)
 
 
 class DatabaseDownloadsMixin:
@@ -74,8 +81,8 @@ class DatabaseDownloadsMixin:
         try:
             cursor = self.conn.cursor()
             cursor.execute('''
-                SELECT d.download_date, d.file_path,
-                       m.model_id, m.name AS model_name, m.type AS model_type, m.url AS model_url, m.raw_json AS model_metadata,
+                SELECT d.download_date, d.file_path, d.model_name AS download_model_name,
+                       m.model_id, m.type AS model_type, m.url AS model_url, m.raw_json AS model_metadata,
                        v.version_id, v.name AS version, v.raw_json AS version_metadata
                 FROM downloads d
                 JOIN models m ON m.model_id = d.model_id
@@ -86,22 +93,19 @@ class DatabaseDownloadsMixin:
             row = cursor.fetchone()
             if not row:
                 return None
-            (download_date, file_path, mid, model_name, model_type, model_url, model_meta, vid, version_name, version_meta) = row
-            try:
-                mmeta = json.loads(model_meta or '{}')
-            except Exception:
-                mmeta = {}
-            try:
-                vmeta = json.loads(version_meta or '{}')
-            except Exception:
-                vmeta = {}
+            (
+                download_date, file_path, download_model_name, mid, model_type,
+                model_url, model_meta, vid, version_name, version_meta,
+            ) = row
+            mmeta = load_model_payload(cursor, mid, model_meta, download_model_name)
+            vmeta = load_version_payload(cursor, vid, version_meta)
             cursor.execute('''SELECT local_path FROM images WHERE version_id = ? AND local_path IS NOT NULL ORDER BY position ASC''', (version_id,))
             imgs = [r[0] for r in cursor.fetchall() if r and r[0] and os.path.isfile(r[0])]
             return {
                 'download_date': download_date,
                 'file_path': file_path,
                 'model_id': mid,
-                'model_name': model_name,
+                'model_name': mmeta.get('name'),
                 'model_type': model_type,
                 'model_url': model_url,
                 'version': version_name,
@@ -139,15 +143,8 @@ class DatabaseDownloadsMixin:
                     ORDER BY position ASC
                 ''', (version_id,))
                 image_paths = [image[0] for image in cursor.fetchall() if image[0]]
-
-            try:
-                model_metadata = json.loads(model_metadata or '{}')
-            except (TypeError, ValueError):
-                model_metadata = {}
-            try:
-                version_metadata = json.loads(version_metadata or '{}')
-            except (TypeError, ValueError):
-                version_metadata = {}
+                model_metadata = load_model_payload(cursor, model_id, model_metadata)
+                version_metadata = load_version_payload(cursor, version_id, version_metadata)
 
             return {
                 'model_id': model_id,
@@ -247,38 +244,29 @@ class DatabaseDownloadsMixin:
         try:
             cursor = self.conn.cursor()
             cursor.execute('''
-                SELECT d.id, d.download_date, d.main_tag,
+                SELECT d.id, d.download_date, d.main_tag, d.model_name AS download_model_name,
                        m.model_id, m.name AS model_name, m.raw_json AS model_metadata,
                        v.version_id, v.name AS version
                 FROM downloads d
                 JOIN models m ON m.model_id = d.model_id
                 JOIN versions v ON v.version_id = d.version_id
-                WHERE d.status IN ('Completed','Imported','Missing')
+                WHERE d.status = 'Completed'
                 ORDER BY d.download_date DESC
             ''')
             rows = cursor.fetchall()
             results = []
-            for (row_id, download_date, main_tag, model_id, model_name, model_meta, version_id, version_name) in rows:
-                try:
-                    mmeta = json.loads(model_meta or '{}')
-                except Exception:
-                    mmeta = {}
-
-                cursor.execute('''
-                    SELECT t.name
-                    FROM model_tags mt JOIN tags t ON t.tag_id=mt.tag_id
-                    WHERE mt.model_id=? ORDER BY mt.position
-                ''', (model_id,))
-                db_tags = [r[0] for r in cursor.fetchall()]
-                if db_tags and ('tags' not in mmeta or not mmeta['tags']):
-                    mmeta['tags'] = db_tags
+            for (
+                row_id, download_date, main_tag, download_model_name, model_id,
+                model_name, model_meta, version_id, version_name,
+            ) in rows:
+                mmeta = load_model_payload(cursor, model_id, model_meta, download_model_name)
                 cursor.execute('SELECT local_path FROM images WHERE version_id = ? AND local_path IS NOT NULL ORDER BY position ASC', (version_id,))
                 img_rows = cursor.fetchall()
                 images = [r[0] for r in img_rows if r and r[0] and os.path.isfile(r[0])]
                 results.append({
                     'id': row_id,
                     'model_id': model_id,
-                    'model_name': model_name,
+                    'model_name': mmeta.get('name'),
                     'version': version_name,
                     'version_id': version_id,
                     'metadata': mmeta,
@@ -358,7 +346,7 @@ class DatabaseDownloadsMixin:
                     SELECT DISTINCT v.base_model
                     FROM versions v
                     JOIN downloads d ON d.version_id = v.version_id
-                    WHERE d.status IN ('Completed','Imported','Missing')
+                    WHERE d.status = 'Completed'
                       AND v.base_model IS NOT NULL
                       AND TRIM(v.base_model) <> ''
                     ORDER BY v.base_model ASC
@@ -379,7 +367,7 @@ class DatabaseDownloadsMixin:
                     SELECT DISTINCT m.type
                     FROM models m
                     JOIN downloads d ON d.model_id = m.model_id
-                    WHERE d.status IN ('Completed','Imported','Missing')
+                    WHERE d.status = 'Completed'
                       AND m.type IS NOT NULL
                       AND TRIM(m.type) <> ''
                     ORDER BY m.type ASC
