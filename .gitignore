@@ -223,7 +223,7 @@ graphify-out/
 *.rar
 *.lnk
 backup*/
-
+dbmap.sqlite
 
 # Marimo
 marimo/_static/
