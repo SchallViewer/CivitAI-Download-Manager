@@ -1,6 +1,7 @@
 import json
 import os
 import unicodedata
+from diagnostics_options import is_debug_enabled
 
 
 def normalize_key(value):
@@ -62,6 +63,314 @@ def parse_json_object(value):
         except (TypeError, ValueError):
             return {}
     return {}
+
+
+def _log_payload_sources(
+    kind, record_id, normalized_fields, name_source=None,
+    has_normalized_row=True,
+):
+    details = f"[DEBUG][DB LOAD] {kind} id={record_id}"
+    if name_source:
+        details += f" name_source={name_source}"
+    details += f" normalized_fields={','.join(sorted(normalized_fields)) or 'none'}"
+    if not has_normalized_row:
+        details += " [LAST RESORT] raw_json_payload=no_normalized_row"
+    elif name_source == "raw_json":
+        details += " [LAST RESORT] name=raw_json"
+    if is_debug_enabled("model_loading"):
+        print(details)
+
+
+def load_model_payload(cursor, model_id, raw_json, download_name=None):
+    payload = parse_json_object(raw_json)
+    normalized_fields = set()
+    row = cursor.execute(
+        """
+        SELECT m.creator_id, m.name, m.type, m.base_model, m.url, m.description,
+               m.published_at, m.updated_at, m.nsfw_level, m.availability,
+               m.allow_no_credit, m.allow_derivatives, m.allow_different_license,
+               m.download_count, m.thumbs_up_count, c.username, c.image_url
+        FROM models m
+        LEFT JOIN creators c ON c.creator_id=m.creator_id
+        WHERE m.model_id=?
+        """,
+        (model_id,),
+    ).fetchone()
+    if not row:
+        payload["id"] = model_id
+        normalized_fields.add("id")
+        if download_name:
+            payload["name"] = download_name
+            normalized_fields.add("name")
+            name_source = "downloads.model_name"
+        elif "name" in payload:
+            name_source = "raw_json"
+        else:
+            name_source = "missing"
+        _log_payload_sources(
+            "model", model_id, normalized_fields,
+            name_source, has_normalized_row=False,
+        )
+        return payload
+
+    (
+        creator_id, name, model_type, base_model, url, description,
+        published_at, updated_at, nsfw_level, availability,
+        allow_no_credit, allow_derivatives, allow_different_license,
+        download_count, thumbs_up_count, creator_username, creator_image,
+    ) = row
+    fields = {
+        "type": model_type,
+        "baseModel": base_model,
+        "url": url,
+        "description": description,
+        "publishedAt": published_at,
+        "updatedAt": updated_at,
+        "nsfwLevel": nsfw_level,
+        "availability": availability,
+        "allowNoCredit": allow_no_credit,
+        "allowDerivatives": allow_derivatives,
+        "allowDifferentLicense": allow_different_license,
+        "downloadCount": download_count,
+        "thumbsUpCount": thumbs_up_count,
+    }
+    payload.update({key: value for key, value in fields.items() if value is not None})
+    normalized_fields.update(
+        key for key, value in fields.items() if value is not None
+    )
+    payload["id"] = model_id
+    normalized_fields.add("id")
+    if name is not None:
+        payload["name"] = name
+        normalized_fields.add("name")
+        name_source = "models.name"
+    elif download_name:
+        payload["name"] = download_name
+        normalized_fields.add("name")
+        name_source = "downloads.model_name"
+    elif "name" in payload:
+        name_source = "raw_json"
+    else:
+        name_source = "missing"
+
+    if creator_id is not None and creator_username:
+        creator = payload.get("creator")
+        creator = dict(creator) if isinstance(creator, dict) else {}
+        creator["username"] = creator_username
+        if creator_image is not None:
+            creator["image"] = creator_image
+        payload["creator"] = creator
+        normalized_fields.add("creator")
+
+    tags = [
+        row[0] for row in cursor.execute(
+            """
+            SELECT t.name FROM model_tags mt
+            JOIN tags t ON t.tag_id=mt.tag_id
+            WHERE mt.model_id=? ORDER BY mt.position
+            """,
+            (model_id,),
+        ).fetchall()
+    ]
+    payload["tags"] = tags
+    normalized_fields.add("tags")
+
+    commercial_uses = [
+        row[0] for row in cursor.execute(
+            "SELECT use_name FROM model_commercial_uses WHERE model_id=? ORDER BY position",
+            (model_id,),
+        ).fetchall()
+    ]
+    payload["allowCommercialUse"] = commercial_uses
+    normalized_fields.add("allowCommercialUse")
+
+    stats = payload.get("stats")
+    stats = dict(stats) if isinstance(stats, dict) else {}
+    if download_count is not None:
+        stats["downloadCount"] = download_count
+    if thumbs_up_count is not None:
+        stats["thumbsUpCount"] = thumbs_up_count
+    if download_count is not None or thumbs_up_count is not None:
+        normalized_fields.add("stats")
+    if stats:
+        payload["stats"] = stats
+
+    versions = cursor.execute(
+        """
+        SELECT version_id, raw_json FROM versions
+        WHERE model_id=?
+        ORDER BY published_at DESC, name ASC
+        """,
+        (model_id,),
+    ).fetchall()
+    if versions:
+        payload["modelVersions"] = [
+            load_version_payload(cursor, version_id, version_json)
+            for version_id, version_json in versions
+        ]
+        normalized_fields.add("modelVersions")
+    _log_payload_sources(
+        "model", model_id, normalized_fields, name_source,
+    )
+    return payload
+
+
+def load_version_payload(cursor, version_id, raw_json):
+    payload = parse_json_object(raw_json)
+    normalized_fields = set()
+    row = cursor.execute(
+        """
+        SELECT model_id, name, base_model, base_model_type, status, availability,
+               published_at, updated_at, nsfw_level, description, download_count,
+               thumbs_up_count
+        FROM versions WHERE version_id=?
+        """,
+        (version_id,),
+    ).fetchone()
+    if not row:
+        payload["id"] = version_id
+        normalized_fields.add("id")
+        _log_payload_sources(
+            "version", version_id, normalized_fields,
+            has_normalized_row=False,
+        )
+        return payload
+
+    (
+        model_id, name, base_model, base_model_type, status, availability,
+        published_at, updated_at, nsfw_level, description, download_count,
+        thumbs_up_count,
+    ) = row
+    fields = {
+        "modelId": model_id,
+        "name": name,
+        "baseModel": base_model,
+        "baseModelType": base_model_type,
+        "status": status,
+        "availability": availability,
+        "publishedAt": published_at,
+        "updatedAt": updated_at,
+        "nsfwLevel": nsfw_level,
+        "description": description,
+        "downloadCount": download_count,
+        "thumbsUpCount": thumbs_up_count,
+    }
+    payload.update({key: value for key, value in fields.items() if value is not None})
+    normalized_fields.update(
+        key for key, value in fields.items() if value is not None
+    )
+    payload["id"] = version_id
+    normalized_fields.add("id")
+
+    words = [
+        row[0] for row in cursor.execute(
+            "SELECT word FROM version_trained_words WHERE version_id=? ORDER BY position",
+            (version_id,),
+        ).fetchall()
+    ]
+    payload["trainedWords"] = words
+    normalized_fields.add("trainedWords")
+
+    file_rows = cursor.execute(
+        """
+        SELECT api_file_id, name, type, size_kb, format, download_url,
+               is_primary, sha256, path, pickle_scan, virus_scan, scanned_at
+        FROM files WHERE version_id=?
+        ORDER BY is_primary DESC, id
+        """,
+        (version_id,),
+    ).fetchall()
+    if file_rows:
+        raw_files = payload.get("files")
+        raw_files = raw_files if isinstance(raw_files, list) else []
+        files = []
+        for file_row in file_rows:
+            (
+                api_file_id, file_name, file_type, size_kb, file_format,
+                download_url, is_primary, sha256, path, pickle_scan,
+                virus_scan, scanned_at,
+            ) = file_row
+            match = next(
+                (
+                    item for item in raw_files
+                    if isinstance(item, dict) and (
+                        (api_file_id is not None and item.get("id") == api_file_id)
+                        or (file_name and item.get("name") == file_name)
+                    )
+                ),
+                {},
+            )
+            file_payload = dict(match)
+            file_fields = {
+                "id": api_file_id,
+                "name": file_name,
+                "type": file_type,
+                "sizeKB": size_kb,
+                "format": file_format,
+                "downloadUrl": download_url,
+                "primary": bool(is_primary) if is_primary is not None else None,
+                "localPath": path,
+                "pickleScan": pickle_scan,
+                "virusScan": virus_scan,
+                "scannedAt": scanned_at,
+            }
+            file_payload.update({
+                key: value for key, value in file_fields.items()
+                if value is not None
+            })
+            hashes = file_payload.get("hashes")
+            if sha256:
+                hashes = dict(hashes) if isinstance(hashes, dict) else {}
+                hashes["SHA256"] = sha256
+                file_payload["hashes"] = hashes
+            files.append(file_payload)
+        payload["files"] = files
+        normalized_fields.add("files")
+
+    image_rows = cursor.execute(
+        """
+        SELECT url, local_path, position, is_gif, media_type, width, height,
+               nsfw_level, blurhash
+        FROM images WHERE version_id=?
+        ORDER BY position, id
+        """,
+        (version_id,),
+    ).fetchall()
+    if image_rows:
+        raw_images = payload.get("images")
+        raw_images = raw_images if isinstance(raw_images, list) else []
+        images = []
+        for (
+            url, local_path, position, is_gif, media_type, width, height,
+            nsfw_level, blurhash,
+        ) in image_rows:
+            match = raw_images[position] if (
+                isinstance(position, int) and 0 <= position < len(raw_images)
+                and isinstance(raw_images[position], dict)
+            ) else {}
+            image_payload = dict(match)
+            image_fields = {
+                "url": url,
+                "localPath": local_path,
+                "position": position,
+                "isGif": bool(is_gif) if is_gif is not None else None,
+                "type": media_type,
+                "width": width,
+                "height": height,
+                "nsfwLevel": nsfw_level,
+                "blurhash": blurhash,
+            }
+            image_payload.update({
+                key: value for key, value in image_fields.items()
+                if value is not None
+            })
+            images.append(image_payload)
+        payload["images"] = images
+        normalized_fields.add("images")
+    _log_payload_sources(
+        "version", version_id, normalized_fields,
+    )
+    return payload
 
 
 def select_main_tag(tags, priority=None):
