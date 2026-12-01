@@ -5,6 +5,7 @@ from functools import wraps
 from PyQt5.QtGui import QPixmap
 from PyQt5.QtCore import Qt
 from ui_components import ModelCard
+from window_parts.downloaded_aggregator import aggregate_downloaded
 from window_parts.model_filter_utils import ModelFilterUtils
 
 LOGGER = logging.getLogger(__name__)
@@ -382,55 +383,15 @@ class DownloadedManager:
             LOGGER.exception("Error fetching downloaded models")
             models = []
         
-        # Aggregate by model to avoid duplicate cards
         if not hasattr(main, '_left_agg_downloaded'):
             main._left_agg_downloaded = {}
-        
         main._left_agg_downloaded.clear()
-        
-        for item in models:
-            model_data = item.get('metadata') or {}
-            try:
-                if item.get('model_id') and (not model_data.get('id')):
-                    model_data['id'] = item.get('model_id')
-                if item.get('model_name') and (not model_data.get('name')):
-                    model_data['name'] = item.get('model_name')
-            except Exception:
-                LOGGER.debug("Could not fill missing model metadata", exc_info=True)
-            
-            model_id = item.get('model_id') or model_data.get('id')
-            key = f"m_{model_id}" if model_id is not None else f"db_{item.get('id')}"
-            
-            if key not in main._left_agg_downloaded:
-                md = dict(model_data)
-                # Attach versions list for offline entries
-                try:
-                    if model_id and 'modelVersions' not in md and hasattr(main, 'db_manager'):
-                        md['modelVersions'] = main.db_manager.get_model_versions(model_id)
-                except Exception:
-                    LOGGER.exception("Could not load versions for model %s", model_id)
-                
-                md['_db_id'] = item.get('id')
-                md['_downloaded_at'] = item.get('download_date')
-                md['_downloaded_versions'] = [item.get('version_id')] if item.get('version_id') else []
-                md['_images'] = item.get('images') or []
-                md['main_tag'] = item.get('main_tag')  # Include main_tag from database
-                main._left_agg_downloaded[key] = md
-            else:
-                downloaded_at = item.get('download_date')
-                existing_downloaded_at = main._left_agg_downloaded[key].get('_downloaded_at')
-                if downloaded_at and (
-                    not existing_downloaded_at or downloaded_at > existing_downloaded_at
-                ):
-                    main._left_agg_downloaded[key]['_downloaded_at'] = downloaded_at
-                if item.get('version_id'):
-                    main._left_agg_downloaded[key]['_downloaded_versions'].append(item.get('version_id'))
-                for im in (item.get('images') or []):
-                    if im not in main._left_agg_downloaded[key]['_images']:
-                        main._left_agg_downloaded[key]['_images'].append(im)
-                # Update main_tag if not already set or if this item has a main_tag
-                if item.get('main_tag') and not main._left_agg_downloaded[key].get('main_tag'):
-                    main._left_agg_downloaded[key]['main_tag'] = item.get('main_tag')
+        get_versions = getattr(
+            getattr(main, 'db_manager', None), 'get_model_versions', None
+        )
+        main._left_agg_downloaded.update(
+            aggregate_downloaded(models, get_versions)
+        )
         
         if apply_filters:
             self.filter_downloaded_models()
@@ -464,40 +425,11 @@ class DownloadedManager:
         except Exception:
             LOGGER.exception("Could not fetch downloaded models for the right panel")
             models = []
-        
-        # Aggregate by model_id
-        agg = {}
-        for item in models:
-            model_data = item.get('metadata') or {}
-            try:
-                if item.get('model_id') and (not model_data.get('id')):
-                    model_data['id'] = item.get('model_id')
-                if item.get('model_name') and (not model_data.get('name')):
-                    model_data['name'] = item.get('model_name')
-            except Exception:
-                LOGGER.debug("Could not fill missing model metadata", exc_info=True)
-            
-            model_id = item.get('model_id') or model_data.get('id')
-            key = f"m_{model_id}" if model_id is not None else f"db_{item.get('id')}"
-            
-            if key not in agg:
-                md = dict(model_data)
-                try:
-                    if model_id and 'modelVersions' not in md and hasattr(main, 'db_manager'):
-                        md['modelVersions'] = main.db_manager.get_model_versions(model_id)
-                except Exception:
-                    LOGGER.exception("Could not load versions for model %s", model_id)
-                
-                md['_db_id'] = item.get('id')
-                md['_downloaded_versions'] = [item.get('version_id')] if item.get('version_id') else []
-                md['_images'] = item.get('images') or []
-                agg[key] = md
-            else:
-                if item.get('version_id'):
-                    agg[key]['_downloaded_versions'].append(item.get('version_id'))
-                for im in (item.get('images') or []):
-                    if im not in agg[key]['_images']:
-                        agg[key]['_images'].append(im)
+
+        get_versions = getattr(
+            getattr(main, 'db_manager', None), 'get_model_versions', None
+        )
+        aggregated = aggregate_downloaded(models, get_versions)
         
         selected_types = (
             None if main.model_type_combo.is_all_selected()
@@ -508,28 +440,16 @@ class DownloadedManager:
             else main.base_model_combo.selected_values()
         )
         filtered_models = [
-            md for md in agg.values()
+            md for md in aggregated.values()
             if self._matches_selected_model_type(md, selected_types)
             and self._matches_selected_base_model(md, selected_bases)
         ]
 
         # Render aggregated cards
-        for i, md in enumerate(filtered_models):
-            card = ModelCard(md)
-            card.clicked.connect(main.show_downloaded_model_details)
-            
-            imgs = md.get('_images') or []
-            if imgs:
-                try:
-                    pix = QPixmap(imgs[0])
-                    if not pix.isNull():
-                        card.set_image(pix)
-                except Exception:
-                    LOGGER.exception("Could not load downloaded model thumbnail")
-            
-            row = i // GRID_COLUMNS
-            col = i % GRID_COLUMNS
-            main.downloaded_grid_layout.addWidget(card, row, col)
+        for md in filtered_models:
+            self.create_and_add_card(
+                md, {}, grid_layout=main.downloaded_grid_layout
+            )
     
     @_log_errors()
     def show_downloaded_model_details(self, model_data):
@@ -858,7 +778,7 @@ class DownloadedManager:
             LOGGER.exception("Error in progressive rendering")
 
     @_log_errors()
-    def create_and_add_card(self, model_data, missing_map):
+    def create_and_add_card(self, model_data, missing_map, grid_layout=None):
         """Create and add a single model card."""
         main = self.main_window
         card = ModelCard(model_data)
@@ -887,7 +807,15 @@ class DownloadedManager:
         except Exception:
             LOGGER.exception("Could not apply the missing-file highlight")
 
-        main.model_cards.append(card)
+        if grid_layout is None:
+            main.model_cards.append(card)
+        else:
+            card_index = grid_layout.count()
+            grid_layout.addWidget(
+                card,
+                card_index // GRID_COLUMNS,
+                card_index % GRID_COLUMNS,
+            )
 
     @_log_errors()
     def finish_progressive_rendering(self):
