@@ -8,6 +8,7 @@ sys.path.insert(
 
 from window_parts.downloaded_manager import DownloadedManager
 from window_parts.downloaded_aggregator import aggregate_downloaded
+from window_parts.downloaded_filters import ActiveFilters
 
 
 class FakeSignal:
@@ -122,3 +123,37 @@ def test_right_panel_load_uses_aggregated_cards_in_its_grid():
     card, row, column = main.downloaded_grid_layout.widgets[0]
     assert card.model_data['_downloaded_at'] is None
     assert (row, column) == (0, 0)
+
+
+def test_active_filters_preserve_three_state_selection_and_descriptions():
+    assert DownloadedManager._matches_selection(
+        None, lambda item, value: value in item, {'selected'}
+    )
+    assert not DownloadedManager._matches_selection(
+        (), lambda item, value: value in item, {'selected'}
+    )
+    assert DownloadedManager._matches_selection(
+        ('other', 'selected'),
+        lambda item, value: value in item,
+        {'selected'},
+    )
+
+    filters = ActiveFilters(
+        query='cat',
+        types=(),
+        bases=('SDXL',),
+        tags=None,
+        sort='oldest',
+        predicates=(lambda model: model['name'] == 'cat',),
+        type_labels=(),
+        base_labels=('SDXL 1.0',),
+        tag_labels=(),
+    )
+
+    assert filters.matches({'name': 'cat'})
+    assert not filters.matches({'name': 'dog'})
+    assert filters.describe() == [
+        "name: 'cat'",
+        'type: none',
+        'base: SDXL 1.0',
+    ]

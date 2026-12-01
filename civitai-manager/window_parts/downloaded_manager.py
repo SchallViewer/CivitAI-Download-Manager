@@ -6,6 +6,7 @@ from PyQt5.QtGui import QPixmap
 from PyQt5.QtCore import Qt
 from ui_components import ModelCard
 from window_parts.downloaded_aggregator import aggregate_downloaded
+from window_parts.downloaded_filters import ActiveFilters
 from window_parts.model_filter_utils import ModelFilterUtils
 
 LOGGER = logging.getLogger(__name__)
@@ -529,6 +530,8 @@ class DownloadedManager:
         if not hasattr(main, '_left_agg_downloaded'):
             return
 
+        active_filters = self._read_filters()
+
         try:
             main.progressive_render_timer.stop()
         except Exception:
@@ -537,21 +540,6 @@ class DownloadedManager:
         main.lazy_downloaded_rendering = False
         main.filtered_models_queue = []
         main.rendered_count = 0
-
-        query = main.search_input.text().strip().lower()
-        selected_model_types = (
-            None if main.model_type_combo.is_all_selected()
-            else main.model_type_combo.selected_values()
-        )
-        selected_base_models = (
-            None if main.base_model_combo.is_all_selected()
-            else main.base_model_combo.selected_values()
-        )
-        selected_sort = main.sort_combo.currentData()
-        selected_tags = (
-            None if main.tag_filter.is_all_selected()
-            else main.tag_filter.selected_values()
-        )
 
         try:
             self._clear_grid(main.model_grid_layout)
@@ -562,24 +550,12 @@ class DownloadedManager:
 
         filtered_models = []
         for k, md in main._left_agg_downloaded.items():
-            model_name = (md.get('name') or '').lower()
-            if query and query not in model_name:
-                continue
+            if active_filters.matches(md):
+                filtered_models.append((k, md))
 
-            if not self._matches_selected_model_type(md, selected_model_types):
-                continue
-
-            if not self._matches_selected_base_model(md, selected_base_models):
-                continue
-
-            if selected_tags is not None and not any(
-                self.filter_utils.has_tag(md, tag) for tag in selected_tags
-            ):
-                continue
-
-            filtered_models.append((k, md))
-
-        filtered_models = self.filter_utils.sort_downloaded_models(filtered_models, selected_sort)
+        filtered_models = self.filter_utils.sort_downloaded_models(
+            filtered_models, active_filters.sort
+        )
 
         main.filtered_models_queue = filtered_models
         main.render_batch_size = RENDER_BATCH_SIZE
@@ -590,21 +566,7 @@ class DownloadedManager:
         main.lazy_downloaded_rendering = total_count > LAZY_RENDER_THRESHOLD
         main.lazy_render_target = min(LAZY_RENDER_BATCH_SIZE, filtered_count)
 
-        filter_parts = []
-        if query:
-            filter_parts.append(f"name: '{query}'")
-        if selected_model_types is not None:
-            filter_parts.append(
-                f"type: {', '.join(main.model_type_combo.selected_labels()) or 'none'}"
-            )
-        if selected_base_models is not None:
-            filter_parts.append(
-                f"base: {', '.join(main.base_model_combo.selected_labels()) or 'none'}"
-            )
-        if selected_tags is not None:
-            filter_parts.append(
-                f"tag: {', '.join(main.tag_filter.selected_labels()) or 'none'}"
-            )
+        filter_parts = active_filters.describe()
 
         if filter_parts:
             filter_desc = ", ".join(filter_parts)
@@ -626,6 +588,67 @@ class DownloadedManager:
                 main.status_bar.showMessage("No downloaded models match the selected filters")
             else:
                 main.status_bar.showMessage("No downloaded models found")
+
+    def _read_filters(self):
+        main = self.main_window
+        query = main.search_input.text().strip().lower()
+        selected_types = (
+            None if main.model_type_combo.is_all_selected()
+            else tuple(main.model_type_combo.selected_values())
+        )
+        selected_bases = (
+            None if main.base_model_combo.is_all_selected()
+            else tuple(main.base_model_combo.selected_values())
+        )
+        selected_tags = (
+            None if main.tag_filter.is_all_selected()
+            else tuple(main.tag_filter.selected_values())
+        )
+
+        return ActiveFilters(
+            query=query,
+            types=selected_types,
+            bases=selected_bases,
+            tags=selected_tags,
+            sort=main.sort_combo.currentData(),
+            predicates=(
+                lambda model_data: (
+                    not query
+                    or query in (model_data.get('name') or '').lower()
+                ),
+                lambda model_data: self._matches_selected_model_type(
+                    model_data, selected_types
+                ),
+                lambda model_data: self._matches_selected_base_model(
+                    model_data, selected_bases
+                ),
+                lambda model_data: self._matches_selection(
+                    selected_tags,
+                    lambda data, tag: self.filter_utils.has_tag(data, tag),
+                    model_data,
+                ),
+            ),
+            type_labels=(
+                tuple(main.model_type_combo.selected_labels())
+                if selected_types is not None else ()
+            ),
+            base_labels=(
+                tuple(main.base_model_combo.selected_labels())
+                if selected_bases is not None else ()
+            ),
+            tag_labels=(
+                tuple(main.tag_filter.selected_labels())
+                if selected_tags is not None else ()
+            ),
+        )
+
+    @staticmethod
+    def _matches_selection(selected, predicate, item):
+        if selected is None:
+            return True
+        return bool(selected) and any(
+            predicate(item, value) for value in selected
+        )
 
     @_log_errors()
     def load_more_downloaded_models_if_needed(self, value=None):
@@ -676,24 +699,22 @@ class DownloadedManager:
         base_model = self.filter_utils.get_base_model(model_data)
         return self.filter_utils.matches_base_model(base_model, filter_base)
     def _matches_selected_model_type(self, model_data, selected_types):
-        if selected_types is None:
-            return True
-        if not selected_types:
-            return False
         model_type = self.filter_utils.get_model_type(model_data)
-        return any(
-            self.filter_utils.matches_model_type(model_type, filter_type)
-            for filter_type in selected_types
+        return self._matches_selection(
+            selected_types,
+            lambda _data, filter_type: self.filter_utils.matches_model_type(
+                model_type, filter_type
+            ),
+            model_data,
         )
 
     def _matches_selected_base_model(self, model_data, selected_bases):
-        if selected_bases is None:
-            return True
-        if not selected_bases:
-            return False
-        return any(
-            self._matches_downloaded_base_model(model_data, filter_base)
-            for filter_base in selected_bases
+        return self._matches_selection(
+            selected_bases,
+            lambda data, filter_base: self._matches_downloaded_base_model(
+                data, filter_base
+            ),
+            model_data,
         )
 
     def render_all_immediately(self, models_list):
