@@ -3,6 +3,7 @@ import requests
 import math
 from PyQt5.QtCore import QObject, pyqtSignal, QRunnable, QThreadPool, QTimer, Qt
 from PyQt5.QtGui import QImage
+from image_storage import get_model_images_dir
 
 try:
     from PIL import Image as PILImage, ImageOps as PILImageOps
@@ -238,20 +239,9 @@ class PostProcessTask(QRunnable):
                         # Compute per-model images directory under the model's download directory
                         saved_paths = []
                         if imgs:
-                            def _sanitize(s: str) -> str:
-                                import re as _re
-                                if not isinstance(s, str):
-                                    s = str(s or '')
-                                s = _re.sub(r'[<>:"/\\|?*\x00-\x1f]', '_', s)
-                                s = _re.sub(r'\s+', ' ', s).strip().rstrip('. ')
-                                return s[:150]
-
                             model_name = self.model_data.get('name', 'model')
                             model_id = self.model_data.get('id')
-                            # Use fixed workspace 'images' folder under current working directory
-                            images_root = os.path.join(os.getcwd(), 'images')
-                            model_dir_name = f"{_sanitize(model_name)}_{model_id}"
-                            images_dir = os.path.join(images_root, model_dir_name)
+                            images_dir = get_model_images_dir(model_name, model_id)
                             os.makedirs(images_dir, exist_ok=True)
 
                             for i, url in enumerate(imgs[:5]):

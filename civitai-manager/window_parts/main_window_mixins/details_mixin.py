@@ -1,14 +1,370 @@
 # details_mixin.py
 import os
+import re
 import subprocess
 from PyQt5.QtGui import QPixmap, QColor, QDesktopServices, QGuiApplication
 from PyQt5.QtCore import Qt, QUrl, QPropertyAnimation, QSequentialAnimationGroup
-from PyQt5.QtWidgets import QGraphicsColorizeEffect, QListWidgetItem
+from PyQt5.QtWidgets import (
+    QGraphicsColorizeEffect,
+    QListWidgetItem,
+    QInputDialog,
+    QMessageBox,
+)
 from ui_helpers import ImageLoaderThread
+from ui_components import ModelCard
+from window_parts.image_manager_dialog import ImageManagerDialog
 
 
 class DetailsMixin:
+    def _log_edit_error(self, message):
+        try:
+            self._log_warning(message)
+        except Exception:
+            import logging
+            logging.getLogger(__name__).error("%s", message)
+
+    def _model_id(self):
+        model = getattr(self, "current_model", None) or {}
+        return model.get("id") or model.get("model_id") or model.get("_db_id")
+
+    def _is_downloaded_detail(self):
+        return (
+            getattr(self, "current_left_view", "search") == "downloaded"
+            and getattr(self, "_last_details_from_downloaded", False)
+        )
+
+    def _set_model_name_display(self, name):
+        suffix = "  (Downloaded)" if self._is_downloaded_detail() else ""
+        self.model_name.setText(f"{name}{suffix}")
+
+    def begin_model_name_edit(self):
+        model = getattr(self, "current_model", None) or {}
+        if not model:
+            return
+        self._model_name_editing = True
+        self.model_name_error.clear()
+        self.model_name_error.setVisible(False)
+        self.model_name.setVisible(False)
+        self.model_name_edit.setText(str(model.get("name") or ""))
+        self.model_name_edit.setVisible(True)
+        self.edit_model_name_btn.setVisible(False)
+        self.model_name_edit.setFocus()
+        self.model_name_edit.selectAll()
+
+    def cancel_model_name_edit(self):
+        if not getattr(self, "_model_name_editing", False):
+            return
+        self._model_name_editing = False
+        model = getattr(self, "current_model", None) or {}
+        self._set_model_name_display(str(model.get("name") or ""))
+        self.model_name_edit.setVisible(False)
+        self.model_name.setVisible(True)
+        self.edit_model_name_btn.setVisible(True)
+        self.model_name_error.clear()
+        self.model_name_error.setVisible(False)
+
+    def commit_model_name_edit(self):
+        if not getattr(self, "_model_name_editing", False):
+            return
+        name = self.model_name_edit.text().strip()
+        if not name:
+            message = "Model name cannot be blank."
+            self.model_name_error.setText(message)
+            self.model_name_error.setVisible(True)
+            self._log_edit_error(message)
+            return
+
+        model_id = self._model_id()
+        try:
+            if not self.db_manager.is_model_name_available(name, model_id):
+                message = "That model name is already in use."
+                self.model_name_error.setText(message)
+                self.model_name_error.setVisible(True)
+                self._log_edit_error(message)
+                return
+
+            if self._is_downloaded_detail():
+                saved, error = self.db_manager.rename_model(model_id, name)
+                if not saved:
+                    message = error or "Model name could not be saved."
+                    self.model_name_error.setText(message)
+                    self.model_name_error.setVisible(True)
+                    self._log_edit_error(message)
+                    return
+        except Exception as error:
+            message = f"Model name could not be saved: {error}"
+            self.model_name_error.setText(message)
+            self.model_name_error.setVisible(True)
+            self._log_edit_error(message)
+            return
+
+        self.current_model["name"] = name
+        if isinstance(getattr(self, "_last_details_model_data", None), dict):
+            self._last_details_model_data["name"] = name
+        self._model_name_editing = False
+        self.model_name_edit.setVisible(False)
+        self.model_name.setVisible(True)
+        self.edit_model_name_btn.setVisible(True)
+        self._set_model_name_display(name)
+        self._refresh_model_cards(name=name)
+        if self._is_downloaded_detail() and getattr(self, "downloaded_manager", None):
+            self.downloaded_manager.filter_downloaded_models()
+
+    def _refresh_model_cards(self, name=None, main_tag=None, tags=None):
+        model_id = self._model_id()
+        if model_id is None:
+            return
+
+        cards = list(getattr(self, "model_cards", []) or [])
+        cards.extend(self.findChildren(ModelCard))
+        seen = set()
+        for card in cards:
+            if id(card) in seen:
+                continue
+            seen.add(id(card))
+            card_model = getattr(card, "model_data", {}) or {}
+            card_id = card_model.get("id") or card_model.get("model_id") or card_model.get("_db_id")
+            if str(card_id) != str(model_id):
+                continue
+            if name is not None:
+                card.set_model_name(name)
+            if tags is not None:
+                card.model_data["tags"] = list(tags)
+            if main_tag is not None:
+                card.set_main_tag(main_tag)
+
+        for model_data in (getattr(self, "_left_agg_downloaded", {}) or {}).values():
+            card_id = model_data.get("id") or model_data.get("model_id") or model_data.get("_db_id")
+            if str(card_id) != str(model_id):
+                continue
+            if name is not None:
+                model_data["name"] = name
+            if tags is not None:
+                model_data["tags"] = list(tags)
+            if main_tag is not None:
+                model_data["main_tag"] = main_tag
+
+    def change_main_tag(self):
+        if not self._is_downloaded_detail():
+            return
+        model_id = self._model_id()
+        try:
+            tags = self.db_manager.get_model_tags(model_id)
+            current_tag = getattr(self, "_current_primary_tag", "")
+            tag_name, accepted = QInputDialog.getItem(
+                self,
+                "Change main tag",
+                "Select or enter a tag:",
+                tags,
+                max(0, tags.index(current_tag)) if current_tag in tags else 0,
+                True,
+            )
+            if not accepted:
+                return
+            tag_name = tag_name.strip()
+            if not tag_name:
+                QMessageBox.warning(self, "Invalid tag", "Tag name cannot be blank.")
+                return
+
+            saved, error = self.db_manager.update_main_tag(model_id, tag_name)
+            if not saved:
+                raise RuntimeError(error or "Main tag could not be saved.")
+            tags = self.db_manager.get_model_tags(model_id)
+            main_tag = tags[0]
+            self.current_model["tags"] = tags
+            self.current_model["main_tag"] = main_tag
+            self._current_primary_tag = main_tag
+            self.model_primary_tag_label.setText(main_tag)
+            self.model_primary_tag_label.setVisible(True)
+            self._refresh_model_cards(main_tag=main_tag, tags=tags)
+            if self._is_downloaded_detail() and getattr(self, "downloaded_manager", None):
+                self.downloaded_manager.setup_downloaded_filters()
+                self.downloaded_manager.filter_downloaded_models()
+        except Exception as error:
+            self._log_edit_error(f"Main tag could not be changed: {error}")
+            QMessageBox.critical(self, "Main tag update failed", str(error))
+
+    def open_image_manager(self):
+        if not self._is_downloaded_detail():
+            return
+        model_id = self._model_id()
+        version = getattr(self, "current_version", None) or {}
+        version_id = version.get("id") or version.get("version_id")
+        if not model_id or not version_id:
+            QMessageBox.warning(self, "No version selected", "Select a downloaded version first.")
+            return
+        dialog = ImageManagerDialog(
+            self,
+            model_id,
+            (getattr(self, "current_model", None) or {}).get("name") or "model",
+            version_id,
+            parent=self,
+        )
+        dialog.imagesChanged.connect(self._refresh_downloaded_images)
+        dialog.exec_()
+
+    def _refresh_downloaded_images(self):
+        version = getattr(self, "current_version", None) or {}
+        version_id = version.get("id") or version.get("version_id")
+        if not version_id:
+            return
+        current_source = None
+        old_index = int(getattr(self, "details_image_index", 0))
+        old_urls = getattr(self, "details_images_urls", [])
+        if 0 <= old_index < len(old_urls):
+            current_source = old_urls[old_index]
+
+        try:
+            rows = self.db_manager.get_version_images(version_id)
+            urls = [
+                row["local_path"] if row.get("local_path") and os.path.isfile(row["local_path"])
+                else row.get("url")
+                for row in rows
+            ]
+            self.details_images_urls = [source for source in urls if source]
+            if current_source in self.details_images_urls:
+                self.details_image_index = self.details_images_urls.index(current_source)
+            else:
+                self.details_image_index = min(
+                    old_index,
+                    max(0, len(self.details_images_urls) - 1),
+                )
+            self._load_details_image_by_index(self.details_image_index)
+        except Exception as error:
+            self._log_edit_error(f"Showcase images could not be refreshed: {error}")
+
+    def toggle_filename_edit(self):
+        if not self._is_downloaded_detail():
+            return
+        if getattr(self, "_filename_editing", False):
+            self.commit_filename_edit()
+            return
+        current_name = self.custom_tags_input.text().strip()
+        if not current_name or current_name == "No file downloaded for this version":
+            return
+        self._filename_original = current_name
+        self._filename_original_stem, self._filename_extension = os.path.splitext(current_name)
+        self.custom_tags_input.setText(self._filename_original_stem)
+        self.custom_tags_input.setReadOnly(False)
+        self.filename_extension_label.setText(self._filename_extension)
+        self.filename_extension_label.setVisible(True)
+        self._filename_editing = True
+        self._set_filename_confirm_enabled()
+        self._set_filename_button_icon("yes.png", "Confirm filename")
+        self.custom_tags_input.setFocus()
+        self.custom_tags_input.selectAll()
+
+    def _set_filename_button_icon(self, icon_name, tooltip):
+        icons_dir = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+            "icons",
+        )
+        from PyQt5.QtGui import QIcon
+        self.filename_edit_btn.setIcon(QIcon(os.path.join(icons_dir, icon_name)))
+        self.filename_edit_btn.setToolTip(tooltip)
+
+    def _set_filename_confirm_enabled(self):
+        if not getattr(self, "_filename_editing", False):
+            return
+        stem = self.custom_tags_input.text().strip()
+        self.filename_edit_btn.setEnabled(
+            bool(stem) and stem != getattr(self, "_filename_original_stem", "")
+        )
+
+    def cancel_filename_edit(self):
+        if not getattr(self, "_filename_editing", False):
+            return
+        self._filename_editing = False
+        self.custom_tags_input.setText(self._filename_original)
+        self.custom_tags_input.setReadOnly(True)
+        self.filename_extension_label.clear()
+        self.filename_extension_label.setVisible(False)
+        self.filename_edit_btn.setEnabled(True)
+        self._set_filename_button_icon("edit.png", "Edit filename")
+
+    def commit_filename_edit(self):
+        if not getattr(self, "_filename_editing", False):
+            return
+        stem = self.custom_tags_input.text().strip()
+        if not stem or re.search(r'[<>:"/\\|?*\x00-\x1f]', stem) or stem.endswith((".", " ")):
+            self._filename_error("Filename contains invalid characters or is empty.")
+            return
+        if stem.split(".", 1)[0].upper() in {
+            "CON", "PRN", "AUX", "NUL",
+            *(f"COM{index}" for index in range(1, 10)),
+            *(f"LPT{index}" for index in range(1, 10)),
+        }:
+            self._filename_error("Filename is reserved by Windows.")
+            return
+
+        new_name = f"{stem}{self._filename_extension}"
+        old_info = getattr(self, "_current_download_info", {}) or {}
+        old_path = old_info.get("file_path")
+        resolved_old_path = (
+            old_path if old_path and os.path.isabs(old_path)
+            else self._resolve_downloaded_file_path(old_path or old_info.get("original_file_name"))
+        )
+        if resolved_old_path:
+            new_path = os.path.join(os.path.dirname(resolved_old_path), new_name)
+        else:
+            new_path = new_name
+
+        moved_file = False
+        try:
+            file_exists = bool(resolved_old_path and os.path.isfile(resolved_old_path))
+            same_path = bool(
+                resolved_old_path
+                and os.path.normcase(os.path.abspath(resolved_old_path))
+                == os.path.normcase(os.path.abspath(new_path))
+            )
+            if os.path.exists(new_path) and not same_path:
+                raise FileExistsError(f"A file already exists at {new_path}")
+            if file_exists and not same_path:
+                os.rename(resolved_old_path, new_path)
+                moved_file = True
+
+            model_id = self._model_id()
+            version = getattr(self, "current_version", None) or {}
+            version_id = version.get("id") or version.get("version_id")
+            saved = self.db_manager.rename_downloaded_file(
+                model_id,
+                version_id,
+                old_path,
+                new_path,
+                self._filename_original,
+                new_name,
+            )
+            if not saved:
+                raise RuntimeError("The matching download record could not be updated.")
+        except Exception as error:
+            if moved_file:
+                try:
+                    os.rename(new_path, resolved_old_path)
+                except OSError as rollback_error:
+                    self._log_edit_error(f"File rename rollback failed: {rollback_error}")
+            self._filename_error(f"Filename could not be changed: {error}")
+            return
+
+        self._filename_editing = False
+        self._current_download_info["file_path"] = new_path
+        self._current_download_info["original_file_name"] = new_name
+        self._last_downloaded_file_path = new_path
+        self.custom_tags_input.setText(new_name)
+        self.custom_tags_input.setReadOnly(True)
+        self.filename_extension_label.clear()
+        self.filename_extension_label.setVisible(False)
+        self.filename_edit_btn.setEnabled(True)
+        self._set_filename_button_icon("edit.png", "Edit filename")
+        self._update_show_in_folder_state()
+
+    def _filename_error(self, message):
+        self._log_edit_error(message)
+        QMessageBox.critical(self, "Filename update failed", message)
+        self.cancel_filename_edit()
+
     def show_model_details(self, model_data):
+        self.cancel_model_name_edit()
+        self.cancel_filename_edit()
         model_data = self._normalize_model_payload(model_data)
         self.current_model = model_data
         try:
@@ -33,7 +389,18 @@ class DetailsMixin:
             self.details_image_index = 0
             self._load_details_image_by_index(self.details_image_index)
 
-        self.model_name.setText(model_data.get('name', 'Untitled Model'))
+        self._set_model_name_display(model_data.get('name', 'Untitled Model'))
+        self.model_name.setVisible(True)
+        self.model_name_edit.setVisible(False)
+        self.edit_model_name_btn.setVisible(True)
+        self.manage_images_btn.setVisible(self._is_downloaded_detail())
+        self.edit_main_tag_btn.setVisible(self._is_downloaded_detail())
+        self.filename_edit_btn.setVisible(False)
+        self.filename_edit_btn.setEnabled(False)
+        self.filename_extension_label.clear()
+        self.filename_extension_label.setVisible(False)
+        self.custom_tags_input.setReadOnly(self._is_downloaded_detail())
+        self._current_download_info = None
         creator_name = model_data.get('creator_name', 'Unknown')
         self.model_creator.setText(f"by {creator_name}")
 
@@ -56,7 +423,7 @@ class DetailsMixin:
                 pass
 
             tags = model_data.get('tags') or []
-            primary_tag = ''
+            primary_tag = str(model_data.get('main_tag') or '')
             if tags:
                 names = []
                 for t in tags:
@@ -76,15 +443,16 @@ class DetailsMixin:
                         priority = ['meme', 'concept', 'character', 'style', 'clothing', 'pose']
                 except Exception:
                     priority = ['meme', 'concept', 'character', 'style', 'clothing', 'pose']
-                lower_map = {n.lower(): n for n in names}
-                chosen = None
-                for p in priority:
-                    if p in lower_map:
-                        chosen = lower_map[p]
-                        break
-                if not chosen and names:
-                    chosen = names[0]
-                primary_tag = chosen or ''
+                if not primary_tag:
+                    lower_map = {n.lower(): n for n in names}
+                    chosen = None
+                    for p in priority:
+                        if p in lower_map:
+                            chosen = lower_map[p]
+                            break
+                    if not chosen and names:
+                        chosen = names[0]
+                    primary_tag = chosen or ''
             self._current_primary_tag = primary_tag
             try:
                 self.model_primary_tag_label.setText(primary_tag)
@@ -320,7 +688,9 @@ class DetailsMixin:
                 self._expected_details_image = url
             except Exception:
                 self._expected_details_image = None
-            thread = ImageLoaderThread(url, self.model_image, headers=headers)
+            thread = ImageLoaderThread(
+                url, self._expected_details_generation, headers=headers
+            )
             thread.image_loaded.connect(self.set_details_image)
             thread.start()
             self.image_loader_threads.append(thread)
@@ -335,9 +705,9 @@ class DetailsMixin:
         )
         self._load_details_image_by_index(self.details_image_index)
 
-    def set_details_image(self, url, data_bytes, target):
+    def set_details_image(self, url, data_bytes, request_id):
         try:
-            if target != self.model_image:
+            if request_id != getattr(self, '_expected_details_generation', None):
                 return
 
             try:
@@ -384,7 +754,11 @@ class DetailsMixin:
                                         self._expected_details_image = candidate
                                     except Exception:
                                         self._expected_details_image = None
-                                    thread = ImageLoaderThread(candidate, self.model_image, headers=headers)
+                                    thread = ImageLoaderThread(
+                                        candidate,
+                                        self._expected_details_generation,
+                                        headers=headers,
+                                    )
                                     thread.image_loaded.connect(self.set_details_image)
                                     thread.start()
                                     self.image_loader_threads.append(thread)
@@ -407,9 +781,11 @@ class DetailsMixin:
     def version_selected(self):
         selected_items = self.version_list.selectedItems()
         if selected_items:
+            self.cancel_filename_edit()
             version = self._normalize_version_payload(selected_items[0].data(Qt.UserRole))
             self.current_version = version
             in_downloaded = getattr(self, 'current_left_view', 'search') == 'downloaded'
+            self._current_download_info = None
             try:
                 if hasattr(self, 'custom_tags_input'):
                     if in_downloaded:
@@ -421,6 +797,7 @@ class DetailsMixin:
                             if mid and vid and hasattr(self, 'db_manager'):
                                 info = self.db_manager.get_downloaded_file_info(mid, vid)
                                 if info:
+                                    self._current_download_info = info
                                     if info.get('file_path'):
                                         filename_text = os.path.basename(info.get('file_path'))
                                         self._last_downloaded_file_path = info.get('file_path')
@@ -434,6 +811,16 @@ class DetailsMixin:
                         self.custom_tags_input.setReadOnly(True)
                         self.custom_tags_input.setPlaceholderText("Downloaded filename")
                         self.custom_tags_input.setText(filename_text)
+                        self.filename_edit_btn.setVisible(self._is_downloaded_detail())
+                        self.filename_edit_btn.setEnabled(
+                            bool(
+                                self._current_download_info
+                                and (
+                                    self._current_download_info.get("file_path")
+                                    or self._current_download_info.get("original_file_name")
+                                )
+                            )
+                        )
                         try:
                             if hasattr(self, 'show_in_folder_btn'):
                                 self.show_in_folder_btn.setVisible(True)
@@ -444,6 +831,8 @@ class DetailsMixin:
                             pass
                     else:
                         self.custom_tags_input.setReadOnly(False)
+                        self.filename_edit_btn.setVisible(False)
+                        self.filename_edit_btn.setEnabled(False)
             except Exception:
                 pass
             try:
@@ -550,15 +939,17 @@ class DetailsMixin:
 
             used_local = False
             try:
-                if getattr(self, '_showing_downloaded_details', False) and hasattr(self, 'db_manager'):
-                    mid = (self.current_model or {}).get('id') or (self.current_model or {}).get('model_id')
-                    vid = version.get('id')
-                    if mid and vid:
-                        rec = self.db_manager.find_downloaded_model(mid, vid)
-                        local_imgs = (rec.get('images') if rec else []) or []
-                        for u in local_imgs:
-                            _add(u)
-                        used_local = len(urls) > 0
+                if in_downloaded and hasattr(self, 'db_manager'):
+                    vid = version.get('id') or version.get('version_id')
+                    if vid:
+                        for image in self.db_manager.get_version_images(vid):
+                            local_path = image.get('local_path')
+                            source = (
+                                local_path if local_path and os.path.isfile(local_path)
+                                else image.get('url')
+                            )
+                            _add(source)
+                        used_local = bool(urls)
             except Exception:
                 used_local = False
 
@@ -581,7 +972,7 @@ class DetailsMixin:
                     if len(urls) >= 5:
                         break
 
-            self.details_images_urls = urls[:5]
+            self.details_images_urls = urls[:10] if in_downloaded else urls[:5]
             self.details_image_index = 0
             self._load_details_image_by_index(self.details_image_index)
 

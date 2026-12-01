@@ -2,6 +2,7 @@ import os
 import json
 import sqlite3
 from datetime import datetime
+from image_storage import MAX_IMAGES_PER_MODEL
 from .db_normalization import (
     load_model_payload,
     load_version_payload,
@@ -52,23 +53,56 @@ class DatabaseDownloadsMixin:
 
             if image_paths:
                 try:
-                    if version_id:
-                        cursor.execute('DELETE FROM images WHERE version_id = ? AND local_path IS NOT NULL', (version_id,))
-                    else:
-                        cursor.execute('DELETE FROM legacy_model_images WHERE model_id = ? AND local_path IS NOT NULL', (model_id,))
+                    image_table = "images" if version_id else "legacy_model_images"
+                    image_owner_column = "version_id" if version_id else "model_id"
+                    image_owner_id = version_id or model_id
+                    cursor.execute(
+                        f"DELETE FROM {image_table} "
+                        f"WHERE {image_owner_column}=? AND local_path IS NOT NULL",
+                        (image_owner_id,),
+                    )
                 except sqlite3.Error:
                     pass
                 for idx, p in enumerate(image_paths):
-                    if version_id:
-                        cursor.execute('''
-                            INSERT INTO images (version_id, url, local_path, position, is_gif)
-                            VALUES (?, ?, ?, ?, ?)
-                        ''', (version_id, None, p, idx, 1 if str(p).lower().endswith('.gif') else 0))
+                    existing = cursor.execute(
+                        f"""
+                        SELECT id FROM {image_table}
+                        WHERE {image_owner_column}=? AND position=?
+                        ORDER BY id LIMIT 1
+                        """,
+                        (image_owner_id, idx),
+                    ).fetchone()
+                    image_values = (
+                        None,
+                        p,
+                        idx,
+                        1 if str(p).lower().endswith('.gif') else 0,
+                    )
+                    if existing:
+                        cursor.execute(
+                            f"""
+                            UPDATE {image_table}
+                            SET url=?, local_path=?, position=?, is_gif=?
+                            WHERE id=?
+                            """,
+                            image_values + (existing[0],),
+                        )
                     else:
-                        cursor.execute('''
-                            INSERT INTO legacy_model_images (model_id, url, local_path, position, is_gif)
+                        image_count = cursor.execute(
+                            f"SELECT COUNT(*) FROM {image_table} "
+                            f"WHERE {image_owner_column}=?",
+                            (image_owner_id,),
+                        ).fetchone()[0]
+                        if image_count >= MAX_IMAGES_PER_MODEL:
+                            continue
+                        cursor.execute(
+                            f"""
+                            INSERT INTO {image_table}
+                                ({image_owner_column}, url, local_path, position, is_gif)
                             VALUES (?, ?, ?, ?, ?)
-                        ''', (model_id, None, p, idx, 1 if str(p).lower().endswith('.gif') else 0))
+                            """,
+                            (image_owner_id,) + image_values,
+                        )
 
             self.conn.commit()
             return True

@@ -2,6 +2,7 @@
 from typing import Dict, List, Any
 from PyQt5.QtWidgets import QMessageBox
 from PyQt5.QtGui import QPixmap
+from PyQt5.QtCore import Qt
 from ui_components import ModelCard
 from window_parts.model_utils import ModelDataUtils
 from window_parts.model_filter_utils import ModelFilterUtils
@@ -501,7 +502,26 @@ class DownloadedManager:
             except Exception:
                 pass
             
+            main.current_version = None
             main.show_model_details(model_data)
+
+            downloaded_versions = {
+                str(version_id)
+                for version_id in (model_data.get('_downloaded_versions') or [])
+                if version_id
+            }
+            selected_row = -1
+            for index in range(main.version_list.count()):
+                item = main.version_list.item(index)
+                version = item.data(Qt.UserRole) or {}
+                version_id = version.get('id') or version.get('version_id')
+                if str(version_id) in downloaded_versions:
+                    selected_row = index
+                    break
+            if selected_row < 0 and main.version_list.count():
+                selected_row = 0
+            if selected_row >= 0:
+                main.version_list.setCurrentRow(selected_row)
             
             try:
                 main._suppress_details_initial_load = False
@@ -536,41 +556,6 @@ class DownloadedManager:
             except Exception:
                 pass
             
-            # Show downloaded badge
-            main.model_name.setText(main.model_name.text() + "  (Downloaded)")
-            
-            # Prefer locally saved images
-            imgs = []
-            try:
-                model_id = model_data.get('id') or model_data.get('model_id') or model_data.get('_db_id')
-                version_id = None
-                try:
-                    if getattr(main, 'current_version', None):
-                        version_id = main.current_version.get('id')
-                except Exception:
-                    version_id = None
-                
-                try:
-                    if model_id and hasattr(main, 'db_manager'):
-                        rec = main.db_manager.find_downloaded_model(model_id, version_id) if version_id else None
-                        if rec and isinstance(rec, dict):
-                            imgs = rec.get('images') or []
-                except Exception:
-                    pass
-                
-                if not imgs:
-                    imgs = model_data.get('_images') or []
-            except Exception:
-                imgs = []
-            
-            if imgs:
-                main.details_images_urls = imgs[:5]
-                main.details_image_index = 0
-                main._load_details_image_by_index(main.details_image_index)
-                try:
-                    main._showing_downloaded_details = True
-                except Exception:
-                    pass
         except Exception:
             pass
 

@@ -15,6 +15,10 @@ class ModeMixin:
             self._ui_generation = 1
 
     def enter_search_mode(self):
+        if getattr(self, '_model_name_editing', False):
+            self.cancel_model_name_edit()
+        if getattr(self, '_filename_editing', False):
+            self.cancel_filename_edit()
         self._bump_ui_generation()
         self.current_left_view = self.MODE_SEARCH
         self.title_label.setText("Model Explorer")
@@ -25,6 +29,10 @@ class ModeMixin:
         self._apply_detail_controls_for_mode()
 
     def enter_downloaded_mode(self):
+        if getattr(self, '_model_name_editing', False):
+            self.cancel_model_name_edit()
+        if getattr(self, '_filename_editing', False):
+            self.cancel_filename_edit()
         self._bump_ui_generation()
         self.current_left_view = self.MODE_DOWNLOADED
         self.title_label.setText("Downloaded Models")
@@ -35,6 +43,20 @@ class ModeMixin:
         self._apply_detail_controls_for_mode()
 
     def _apply_detail_controls_for_mode(self):
+        downloaded_detail = (
+            self.is_downloaded_mode()
+            and getattr(self, '_last_details_from_downloaded', False)
+        )
+        for control_name in ('manage_images_btn', 'edit_main_tag_btn'):
+            control = getattr(self, control_name, None)
+            if control:
+                control.setVisible(downloaded_detail)
+        filename_edit_btn = getattr(self, 'filename_edit_btn', None)
+        if filename_edit_btn:
+            filename_edit_btn.setVisible(
+                downloaded_detail and bool(getattr(self, '_current_download_info', None))
+            )
+
         if self.is_downloaded_mode():
             try:
                 self.download_btn.setVisible(False)
