@@ -11,20 +11,14 @@ LOGGER = logging.getLogger(__name__)
 @dataclass(frozen=True)
 class FilterSnapshot:
     model_type_items: Tuple[Any, ...]
-    model_type_selection: Tuple[Any, ...]
-    model_type_all: bool
     sort_items: Tuple[Tuple[str, Any], ...]
     period_items: Tuple[Tuple[str, Any], ...]
     base_model_items: Tuple[Any, ...]
-    base_model_selection: Tuple[Any, ...]
-    base_model_all: bool
 
     @classmethod
     def capture(cls, main):
         return cls(
             model_type_items=tuple(main.model_type_combo.get_items()),
-            model_type_selection=tuple(main.model_type_combo.selected_values()),
-            model_type_all=main.model_type_combo.is_all_selected(),
             sort_items=tuple(
                 (main.sort_combo.itemText(index), main.sort_combo.itemData(index))
                 for index in range(main.sort_combo.count())
@@ -34,8 +28,6 @@ class FilterSnapshot:
                 for index in range(main.period_combo.count())
             ),
             base_model_items=tuple(main.base_model_combo.get_items()),
-            base_model_selection=tuple(main.base_model_combo.selected_values()),
-            base_model_all=main.base_model_combo.is_all_selected(),
         )
 
 
@@ -79,12 +71,10 @@ class DownloadedFilterProfile(FilterProfile):
             LOGGER.exception("Could not load downloaded model types")
             model_types = []
 
-        selected_types = main.model_type_combo.selected_values()
-        all_types_selected = main.model_type_combo.is_all_selected()
         main.model_type_combo.set_items(
             "All Models",
             [(model_type, model_type) for model_type in model_types],
-            None if all_types_selected else selected_types,
+            None,
         )
 
         if hasattr(main, 'nsfw_checkbox'):
@@ -103,23 +93,19 @@ class DownloadedFilterProfile(FilterProfile):
             LOGGER.exception("Could not load downloaded base models")
             base_models = []
 
-        selected_bases = main.base_model_combo.selected_values()
-        all_bases_selected = main.base_model_combo.is_all_selected()
         main.base_model_combo.set_items(
             "All Base Models",
             [(base_model, base_model) for base_model in base_models],
-            None if all_bases_selected else selected_bases,
+            None,
         )
 
         available_tags = self.get_available_tags(
             main._left_agg_downloaded.values()
         )
-        selected_tags = main.tag_filter.selected_values()
-        all_tags_selected = main.tag_filter.is_all_selected()
         main.tag_filter.set_items(
             "All Tags",
             [(tag, tag.lower()) for tag in available_tags],
-            None if all_tags_selected else selected_tags,
+            None,
         )
         main.period_combo.setVisible(False)
         main.tag_filter.setVisible(True)
@@ -141,15 +127,18 @@ class SearchFilterProfile(FilterProfile):
         main.model_type_combo.set_items(
             "All Models",
             snapshot.model_type_items,
-            None if snapshot.model_type_all else snapshot.model_type_selection,
+            None,
         )
         main.base_model_combo.set_items(
             "All Base Models",
             snapshot.base_model_items,
-            None if snapshot.base_model_all else snapshot.base_model_selection,
+            None,
         )
 
         if hasattr(main, 'nsfw_checkbox'):
+            signals_blocked = main.nsfw_checkbox.blockSignals(True)
+            main.nsfw_checkbox.setChecked(False)
+            main.nsfw_checkbox.blockSignals(signals_blocked)
             main.nsfw_checkbox.setVisible(True)
 
         main.sort_combo.clear()

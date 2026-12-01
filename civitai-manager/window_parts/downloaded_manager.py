@@ -248,7 +248,7 @@ class DownloadedManager:
                 card_model_data.get('model_id') == target_model_id):
                 # Found the matching model card, simulate click
                 if hasattr(card, 'clicked'):
-                    card.clicked.emit()
+                    card.clicked.emit(card_model_data)
                 break
     
     def load_downloaded_models(self):

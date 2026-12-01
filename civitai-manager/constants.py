@@ -9,6 +9,14 @@ class ModelType(Enum):
     HYPERNET = "Hypernetwork"
     AESTHETIC = "Aesthetic Gradient"
 
+BASE_MODEL_FILTER_OPTIONS = (
+    ("SD 1.5", "SD 1.5"),
+    ("Illustrious", "Illustrious"),
+    ("SDXL", "SDXL 1.0"),
+    ("Pony", "Pony"),
+    ("NoobAI (NAI)", "NoobAI"),
+)
+
 class MainTag(Enum):
     CHARACTER = "Character"
     STYLE = "Style"
@@ -28,3 +36,4 @@ ACCENT_COLOR = QColor("#ff4081")  # Pink accent
 
 API_BASE_URL = "https://civitai.com/api/v1"
 MAX_CONCURRENT_DOWNLOADS = 3
+SEARCH_FILTER_DEBOUNCE_MS = 800

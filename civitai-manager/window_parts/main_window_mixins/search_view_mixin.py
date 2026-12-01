@@ -1,6 +1,6 @@
 # search_view_mixin.py
 from ui_components import ModelCard
-from constants import PRIMARY_COLOR
+from constants import PRIMARY_COLOR, SEARCH_FILTER_DEBOUNCE_MS
 
 
 class SearchViewMixin:
@@ -11,8 +11,9 @@ class SearchViewMixin:
             print("DEBUG: Filtering downloaded models")
             self.downloaded_manager.filter_downloaded_models()
         else:
-            print("DEBUG: Performing API search")
-            self.search_models()
+            print("DEBUG: Scheduling API search after filter changes")
+            self.search_filter_timer.stop()
+            self.search_filter_timer.start(SEARCH_FILTER_DEBOUNCE_MS)
 
     def handle_search_input(self):
         current_view = getattr(self, 'current_left_view', 'search')
@@ -21,6 +22,7 @@ class SearchViewMixin:
             print("DEBUG: In downloaded explorer - no action needed")
             return
         print("DEBUG: In search explorer - performing API search")
+        self.search_filter_timer.stop()
         self.search_models()
 
     def handle_search_text_changed(self):
@@ -198,7 +200,7 @@ class SearchViewMixin:
                 card_model_data = getattr(card, 'model_data', {})
                 if card_model_data.get('id') == target_model_id:
                     if hasattr(card, 'clicked'):
-                        card.clicked.emit()
+                        card.clicked.emit(card_model_data)
                     break
         except Exception:
             pass
