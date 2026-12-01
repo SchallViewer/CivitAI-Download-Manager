@@ -7,7 +7,7 @@ from PyQt5.QtCore import Qt
 from ui_components import ModelCard
 from window_parts.downloaded_aggregator import aggregate_downloaded
 from window_parts.downloaded_filters import ActiveFilters
-from window_parts.model_filter_utils import ModelFilterUtils
+from window_parts.model_filter_utils import ModelFilterUtils, SORT_STRATEGIES
 
 LOGGER = logging.getLogger(__name__)
 
@@ -229,9 +229,8 @@ class DownloadedManager:
             # Update sort combo for downloaded explorer
             LOGGER.debug("Updating sort combo for downloaded explorer")
             main.sort_combo.clear()
-            main.sort_combo.addItem("Newest", "newest")
-            main.sort_combo.addItem("Oldest", "oldest")
-            main.sort_combo.addItem("Title Name", "title")
+            for sort_name, strategy in SORT_STRATEGIES.items():
+                main.sort_combo.addItem(strategy.label, sort_name)
 
             # Update base model combo from downloaded versions
             LOGGER.debug("Updating base model combo with downloaded base models")

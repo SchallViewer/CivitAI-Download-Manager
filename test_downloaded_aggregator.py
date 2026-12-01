@@ -9,6 +9,7 @@ sys.path.insert(
 from window_parts.downloaded_manager import DownloadedManager
 from window_parts.downloaded_aggregator import aggregate_downloaded
 from window_parts.downloaded_filters import ActiveFilters
+from window_parts.model_filter_utils import SORT_STRATEGIES
 
 
 class FakeSignal:
@@ -156,4 +157,14 @@ def test_active_filters_preserve_three_state_selection_and_descriptions():
         "name: 'cat'",
         'type: none',
         'base: SDXL 1.0',
+    ]
+
+
+def test_sort_registry_keeps_downloaded_menu_labels_and_order():
+    assert [
+        (name, strategy.label) for name, strategy in SORT_STRATEGIES.items()
+    ] == [
+        ('newest', 'Newest'),
+        ('oldest', 'Oldest'),
+        ('title', 'Title Name'),
     ]
