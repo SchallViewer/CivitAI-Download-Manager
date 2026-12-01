@@ -206,6 +206,10 @@ class DownloadedManager:
         """Load downloaded models into the left-hand model grid."""
         main = self.main_window
 
+        main._last_downloaded_file_path = None
+        if hasattr(main, '_update_show_in_folder_state'):
+            main._update_show_in_folder_state()
+
         if not getattr(main, '_downloaded_lazy_scroll_connected', False):
             main.scroll_area.verticalScrollBar().valueChanged.connect(
                 self.load_more_downloaded_models_if_needed
@@ -328,6 +332,8 @@ class DownloadedManager:
         if selected_row >= 0:
             main.version_list.setCurrentRow(selected_row)
 
+        main._last_downloaded_file_path = None
+
         try:
             main._suppress_details_initial_load = False
             main._incoming_show_from_downloaded = False
@@ -354,13 +360,6 @@ class DownloadedManager:
                 main.downloaded_filename_group.setVisible(False)
         except Exception:
             LOGGER.debug("Could not hide the downloaded filename group", exc_info=True)
-
-        try:
-            if hasattr(main, 'show_in_folder_btn'):
-                main.show_in_folder_btn.setVisible(True)
-                main.show_in_folder_btn.setEnabled(False)
-        except Exception:
-            LOGGER.debug("Could not disable the show-in-folder button", exc_info=True)
 
     def filter_downloaded_models(self):
         """Filter downloaded models by search text and filters, with progressive rendering."""

@@ -451,6 +451,7 @@ class DetailsPanelBuilder:
         )
         host.version_list.setFixedHeight(150)
         host.version_list.itemSelectionChanged.connect(host.version_selected)
+        host.version_list.itemClicked.connect(host.version_item_clicked)
         version_layout.addWidget(host.version_list)
 
         host.trigger_words = QTextEdit()
