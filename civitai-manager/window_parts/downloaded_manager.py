@@ -7,7 +7,8 @@ from PyQt5.QtCore import Qt
 from ui_components import ModelCard
 from window_parts.downloaded_aggregator import aggregate_downloaded
 from window_parts.downloaded_filters import ActiveFilters
-from window_parts.model_filter_utils import ModelFilterUtils, SORT_STRATEGIES
+from window_parts.filter_profiles import DownloadedFilterProfile, SearchFilterProfile
+from window_parts.model_filter_utils import ModelFilterUtils
 
 LOGGER = logging.getLogger(__name__)
 
@@ -164,116 +165,10 @@ class DownloadedManager:
             LOGGER.exception("Error showing downloaded explorer")
             main.status_bar.showMessage(f"Error showing downloaded models: {e}")
     
+    @_log_errors()
     def setup_downloaded_filters(self):
         """Configure filter options for downloaded explorer mode."""
-        LOGGER.debug("Setting up downloaded explorer filters")
-        main = self.main_window
-        
-        try:
-            # Store original filter states if not already stored
-            if not hasattr(main, '_original_filters_saved'):
-                LOGGER.debug("Saving original filter states")
-                main._original_model_type_items = main.model_type_combo.get_items()
-                main._original_model_type_selection = main.model_type_combo.selected_values()
-                main._original_model_type_all = main.model_type_combo.is_all_selected()
-                main._original_sort_items = []
-                main._original_period_items = []
-                main._original_base_model_items = main.base_model_combo.get_items()
-                main._original_base_model_selection = main.base_model_combo.selected_values()
-                main._original_base_model_all = main.base_model_combo.is_all_selected()
-                
-                # Save original sort combo items
-                for i in range(main.sort_combo.count()):
-                    text = main.sort_combo.itemText(i)
-                    data = main.sort_combo.itemData(i)
-                    main._original_sort_items.append((text, data))
-                
-                # Save original period combo items
-                for i in range(main.period_combo.count()):
-                    text = main.period_combo.itemText(i)
-                    data = main.period_combo.itemData(i)
-                    main._original_period_items.append((text, data))
-
-                main._original_filters_saved = True
-            
-            # Temporarily disconnect signals to prevent triggering searches during setup
-            LOGGER.debug("Disconnecting filter signals for setup")
-            try:
-                main.sort_combo.currentIndexChanged.disconnect()
-                main.period_combo.currentIndexChanged.disconnect()
-            except (TypeError, RuntimeError):
-                LOGGER.debug("Filter signals were not connected")
-
-            # Update model type combo from downloaded model types
-            LOGGER.debug("Updating model type combo with downloaded model types")
-            model_types = []
-            try:
-                if hasattr(main, 'db_manager'):
-                    model_types = main.db_manager.get_downloaded_model_types() or []
-            except Exception:
-                LOGGER.exception("Could not load downloaded model types")
-                model_types = []
-            selected_types = main.model_type_combo.selected_values()
-            all_types_selected = main.model_type_combo.is_all_selected()
-            main.model_type_combo.set_items(
-                "All Models",
-                [(mt, mt) for mt in model_types],
-                None if all_types_selected else selected_types,
-            )
-            
-            # Hide NSFW checkbox for downloaded explorer
-            LOGGER.debug("Hiding NSFW checkbox for downloaded explorer")
-            if hasattr(main, 'nsfw_checkbox'):
-                main.nsfw_checkbox.setVisible(False)
-            
-            # Update sort combo for downloaded explorer
-            LOGGER.debug("Updating sort combo for downloaded explorer")
-            main.sort_combo.clear()
-            for sort_name, strategy in SORT_STRATEGIES.items():
-                main.sort_combo.addItem(strategy.label, sort_name)
-
-            # Update base model combo from downloaded versions
-            LOGGER.debug("Updating base model combo with downloaded base models")
-            base_models = []
-            try:
-                if hasattr(main, 'db_manager'):
-                    base_models = main.db_manager.get_downloaded_base_models() or []
-            except Exception:
-                LOGGER.exception("Could not load downloaded base models")
-                base_models = []
-            selected_bases = main.base_model_combo.selected_values()
-            all_bases_selected = main.base_model_combo.is_all_selected()
-            main.base_model_combo.set_items(
-                "All Base Models",
-                [(bm, bm) for bm in base_models],
-                None if all_bases_selected else selected_bases,
-            )
-            
-            # Collect available tags from downloaded models
-            LOGGER.debug("Collecting available tags from downloaded models")
-            available_tags = self.get_available_tags(
-                main._left_agg_downloaded.values()
-            )
-            LOGGER.debug("Found %d available tags", len(available_tags))
-            selected_tags = main.tag_filter.selected_values()
-            all_tags_selected = main.tag_filter.is_all_selected()
-            main.tag_filter.set_items(
-                "All Tags",
-                [(tag, tag.lower()) for tag in available_tags],
-                None if all_tags_selected else selected_tags,
-            )
-            main.period_combo.setVisible(False)
-            main.tag_filter.setVisible(True)
-            
-            # Reconnect signals after setup
-            LOGGER.debug("Reconnecting filter signals after setup")
-            try:
-                main.sort_combo.currentIndexChanged.connect(main.handle_filter_change)
-            except (TypeError, RuntimeError):
-                LOGGER.debug("Could not reconnect the sort filter signal", exc_info=True)
-                
-        except Exception:
-            LOGGER.exception("Error setting up downloaded filters")
+        DownloadedFilterProfile(self.get_available_tags).apply(self.main_window)
     
     def get_available_tags(self, models=None):
         """Get available main tags from downloaded model data."""
@@ -300,68 +195,12 @@ class DownloadedManager:
             from constants import MainTag
             return [tag.value for tag in MainTag]
     
+    @_log_errors()
     def restore_search_filters(self):
         """Restore original filter options when returning to search explorer."""
-        LOGGER.debug("Restoring search explorer filters")
-        main = self.main_window
-        
-        try:
-            if hasattr(main, '_original_filters_saved'):
-                LOGGER.debug("Restoring original filters from saved state")
-                
-                # Temporarily disconnect signals to prevent triggering searches during restore
-                LOGGER.debug("Disconnecting filter signals for restore")
-                try:
-                    main.sort_combo.currentIndexChanged.disconnect()
-                    main.period_combo.currentIndexChanged.disconnect()
-                except (TypeError, RuntimeError):
-                    LOGGER.debug("Filter signals were not connected")
-
-                # Restore model type combo
-                LOGGER.debug("Restoring model type combo")
-                main.model_type_combo.set_items(
-                    "All Models",
-                    main._original_model_type_items,
-                    None if main._original_model_type_all
-                    else main._original_model_type_selection,
-                )
-                main.base_model_combo.set_items(
-                    "All Base Models",
-                    main._original_base_model_items,
-                    None if main._original_base_model_all
-                    else main._original_base_model_selection,
-                )
-                
-                # Show NSFW checkbox for search explorer
-                LOGGER.debug("Showing NSFW checkbox for search explorer")
-                if hasattr(main, 'nsfw_checkbox'):
-                    main.nsfw_checkbox.setVisible(True)
-                
-                # Restore sort combo
-                LOGGER.debug("Restoring sort combo")
-                main.sort_combo.clear()
-                for text, data in main._original_sort_items:
-                    main.sort_combo.addItem(text, data)
-                
-                # Restore period combo
-                LOGGER.debug("Restoring period combo")
-                main.period_combo.clear()
-                for text, data in main._original_period_items:
-                    main.period_combo.addItem(text, data)
-
-                main.period_combo.setVisible(True)
-                main.tag_filter.setVisible(False)
-                
-                # Reconnect signals after restore
-                LOGGER.debug("Reconnecting filter signals")
-                try:
-                    main.sort_combo.currentIndexChanged.connect(main.handle_filter_change)
-                    main.period_combo.currentIndexChanged.connect(main.handle_filter_change)
-                except (TypeError, RuntimeError):
-                    LOGGER.debug("Could not reconnect filter signals", exc_info=True)
-                    
-        except Exception:
-            LOGGER.exception("Error restoring search filters")
+        snapshot = getattr(self.main_window, '_original_filter_snapshot', None)
+        if snapshot is not None:
+            SearchFilterProfile(snapshot).apply(self.main_window)
     
     def load_downloaded_models_left(self, apply_filters=True):
         """Load downloaded models into the left-hand model grid."""
