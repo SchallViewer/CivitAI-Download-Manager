@@ -27,6 +27,7 @@ except Exception:
     PILImage = None
 
 from constants import PRIMARY_COLOR, TEXT_COLOR, BACKGROUND_COLOR
+from image_storage import MAX_IMAGES_PER_MODEL, get_model_images_dir
 
 # Keep recovered previews at the same size limit as regular downloads.
 MAX_IMAGE_AREA = 120_000
@@ -462,16 +463,8 @@ class RecoveryWorker(QThread):
                     if len(unique_images) >= 5:
                         break
             
-            images_dir = os.path.join(os.getcwd(), 'images')
-            
-            # Sanitize model name for folder name (remove invalid characters)
             model_name = model_data.get('name', 'Unknown')
-            safe_model_name = "".join(c for c in model_name if c.isalnum() or c in (' ', '-', '_')).strip()
-            safe_model_name = safe_model_name.replace(' ', '_')
-            if not safe_model_name:
-                safe_model_name = 'Unknown'
-            
-            model_images_dir = os.path.join(images_dir, f"{safe_model_name}_{model_id}")
+            model_images_dir = get_model_images_dir(model_name, model_id)
             
             print(f"[DEBUG] Found {len(unique_images)} unique images to download")
             print(f"[DEBUG] Images will be saved to: {model_images_dir}")
@@ -480,9 +473,21 @@ class RecoveryWorker(QThread):
                 os.makedirs(model_images_dir, exist_ok=True)
                 print(f"[DEBUG] Created image directory: {model_images_dir}")
                 
+            existing_images = self.db_manager.get_version_images(version_id)
+            existing_by_position = {}
+            for existing in existing_images:
+                existing_by_position.setdefault(int(existing["position"]), existing)
+
             for i, img in enumerate(unique_images):
                 if self.is_cancelled:
                     break
+
+                existing = existing_by_position.get(i)
+                if existing and existing.get('local_path') and os.path.isfile(existing['local_path']):
+                    continue
+                if existing is None and len(existing_images) >= MAX_IMAGES_PER_MODEL:
+                    print(f"[DEBUG] Skipping image at position {i}; version image limit reached")
+                    continue
                     
                 try:
                     url = img.get('url')
@@ -514,8 +519,8 @@ class RecoveryWorker(QThread):
                     print(f"[DEBUG] Processing and saving image: {image_filename}")
                     _process_and_write_image_bytes(response.content, image_path, ext)
                     
-                    # Store image in database (only essential fields)
-                    self.db_manager.store_image(
+                    # store_image updates this position if recovery has already stored it.
+                    saved = self.db_manager.store_image(
                         model_id=model_id,
                         version_id=version_id, 
                         url=url,
@@ -524,8 +529,22 @@ class RecoveryWorker(QThread):
                         is_gif=ext == '.gif',
                         auto_commit=False
                     )
+                    if not saved:
+                        try:
+                            os.remove(image_path)
+                        except OSError:
+                            pass
+                        print(f"[DEBUG] Failed to store recovered image at position {i}")
+                        continue
                     
                     images.append(image_path)
+                    if existing is None:
+                        existing_images.append({
+                            "id": None,
+                            "position": i,
+                            "local_path": image_path,
+                        })
+                        existing_by_position[i] = existing_images[-1]
                     
                 except Exception as e:
                     print(f"Failed to download image {url}: {e}")
@@ -802,7 +821,9 @@ class RecoveryWorker(QThread):
                     # Store model metadata
                     try:
                         print(f"[DEBUG] Storing model metadata: {model_data.get('name', 'Unknown')}")
-                        self.db_manager.store_model(model_data, auto_commit=False)
+                        model_saved = self.db_manager.store_model(model_data, auto_commit=False)
+                        if not model_saved:
+                            raise RuntimeError("database rejected model metadata")
                         recovery_details.append("Model metadata stored")
                         print(f"[DEBUG] Model metadata stored successfully")
                     except Exception as e:
@@ -815,7 +836,15 @@ class RecoveryWorker(QThread):
                         trained_words = version_data.get('trainedWords', [])
                         print(f"[DEBUG] Storing version metadata: {version_data.get('name', 'Unknown')}")
                         print(f"[DEBUG] Trained words: {trained_words}")
-                        self.db_manager.store_version(version_data, auto_commit=False)
+                        version_saved = self.db_manager.store_version(
+                            version_data,
+                            auto_commit=False,
+                            file_path=file_path,
+                            file_sha256=file_hash,
+                            original_file_name=filename,
+                        )
+                        if not version_saved:
+                            raise RuntimeError("database rejected version or file metadata")
                         recovery_details.append("Version metadata stored")
                         print(f"[DEBUG] Version metadata stored successfully")
                     except Exception as e:

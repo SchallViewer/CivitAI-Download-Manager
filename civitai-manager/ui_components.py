@@ -179,14 +179,14 @@ class ModelCard(QFrame):
         layout.addWidget(self.image_label)
         
         # Model name
-        name_label = QLabel(self.model_data.get('name', 'Untitled'))
-        name_label.setStyleSheet(f"""
+        self.name_label = QLabel(self.model_data.get('name', 'Untitled'))
+        self.name_label.setStyleSheet(f"""
             font-weight: bold; 
             font-size: 12pt; 
             color: {QColor("#e0e0e0").name()};
         """)
-        name_label.setWordWrap(True)
-        layout.addWidget(name_label)
+        self.name_label.setWordWrap(True)
+        layout.addWidget(self.name_label)
         
         # Tags and type
         tags_layout = QHBoxLayout()
@@ -238,8 +238,8 @@ class ModelCard(QFrame):
 
         # Main tag (choose by priority: meme, concept, character, style, clothing, pose)
         tags = self.model_data.get('tags') or []
-        main_tag_name = 'General'
-        if tags:
+        main_tag_name = self.model_data.get('main_tag') or 'General'
+        if not self.model_data.get('main_tag') and tags:
             # Build list of tag names preserving original casing
             names = []
             for t in tags:
@@ -267,17 +267,25 @@ class ModelCard(QFrame):
             if chosen:
                 main_tag_name = chosen
 
-        tag = QLabel(main_tag_name)
-        tag.setStyleSheet(f"""
+        self.main_tag_label = QLabel(main_tag_name)
+        self.main_tag_label.setStyleSheet(f"""
             background-color: {QColor('#7e57c2').name()};
             color: white;
             padding: 2px 6px;
             border-radius: 4px;
             font-size: 9pt;
         """)
-        tags_layout.addWidget(tag)
+        tags_layout.addWidget(self.main_tag_label)
         tags_layout.addStretch()
         layout.addLayout(tags_layout)
+
+    def set_model_name(self, name):
+        self.model_data['name'] = name
+        self.name_label.setText(name)
+
+    def set_main_tag(self, tag_name):
+        self.model_data['main_tag'] = tag_name
+        self.main_tag_label.setText(tag_name or 'General')
     
     def set_image(self, pixmap):
         # Clear placeholder text and set pixmap if available

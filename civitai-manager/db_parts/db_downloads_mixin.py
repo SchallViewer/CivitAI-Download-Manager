@@ -2,10 +2,27 @@ import os
 import json
 import sqlite3
 from datetime import datetime
+from image_storage import MAX_IMAGES_PER_MODEL
+from .db_normalization import (
+    load_model_payload,
+    load_version_payload,
+    upsert_model,
+    upsert_version,
+    upsert_files,
+    select_main_tag,
+)
 
 
 class DatabaseDownloadsMixin:
-    def save_downloaded_model(self, model_data, version, image_paths=None):
+    def save_downloaded_model(
+        self,
+        model_data,
+        version,
+        image_paths=None,
+        file_path=None,
+        file_sha256=None,
+        original_file_name=None,
+    ):
         """Upsert model/version, store cached local images. image_paths: list of local image file paths."""
         try:
             cursor = self.conn.cursor()
@@ -13,72 +30,79 @@ class DatabaseDownloadsMixin:
             if not model_id:
                 return False
 
-            model_url = model_data.get('url') or f"https://civitai.com/models/{model_id}"
-            cursor.execute('''
-                INSERT INTO models (model_id, name, type, base_model, creator, url, description, tags, published_at, updated_at, metadata)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(model_id) DO UPDATE SET
-                    name=excluded.name,
-                    type=excluded.type,
-                    base_model=excluded.base_model,
-                    creator=excluded.creator,
-                    url=excluded.url,
-                    description=excluded.description,
-                    tags=excluded.tags,
-                    published_at=excluded.published_at,
-                    updated_at=excluded.updated_at,
-                    metadata=excluded.metadata
-            ''', (
-                model_id,
-                model_data.get('name', 'Unknown'),
-                model_data.get('type'),
-                model_data.get('baseModel') or model_data.get('base_model'),
-                (model_data.get('creator') or {}).get('username') if isinstance(model_data.get('creator'), dict) else str(model_data.get('creator') or ''),
-                model_url,
-                model_data.get('description'),
-                json.dumps(model_data.get('tags', [])),
-                model_data.get('publishedAt') or model_data.get('createdAt') or model_data.get('created_at') or model_data.get('published_at'),
-                model_data.get('updatedAt') or model_data.get('updated_at'),
-                json.dumps(model_data)
-            ))
+            if not upsert_model(cursor, model_data):
+                self.conn.rollback()
+                return False
 
             version_id = version.get('id') if isinstance(version, dict) else None
             if version_id:
-                cursor.execute('''
-                    INSERT INTO versions (version_id, model_id, name, base_model, published_at, updated_at, trained_words, metadata)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                    ON CONFLICT(version_id) DO UPDATE SET
-                        model_id=excluded.model_id,
-                        name=excluded.name,
-                        base_model=excluded.base_model,
-                        published_at=excluded.published_at,
-                        updated_at=excluded.updated_at,
-                        trained_words=excluded.trained_words,
-                        metadata=excluded.metadata
-                ''', (
+                if not version.get('modelId') and not version.get('model_id') and not (version.get('model') or {}).get('id'):
+                    version = dict(version)
+                    version['modelId'] = model_id
+                if not upsert_version(cursor, version):
+                    self.conn.rollback()
+                    return False
+                upsert_files(
+                    cursor,
                     version_id,
-                    model_id,
-                    version.get('name', 'Unknown'),
-                    version.get('baseModel') or version.get('base_model'),
-                    version.get('publishedAt') or version.get('createdAt') or version.get('created_at') or version.get('published_at'),
-                    version.get('updatedAt') or version.get('updated_at'),
-                    json.dumps(version.get('trainedWords') or []),
-                    json.dumps(version)
-                ))
+                    version.get('files'),
+                    path_hint=file_path,
+                    path_sha256=file_sha256,
+                    path_name=original_file_name or (os.path.basename(file_path) if file_path else None),
+                )
 
             if image_paths:
                 try:
-                    if version_id:
-                        cursor.execute('DELETE FROM images WHERE model_id = ? AND version_id = ? AND local_path IS NOT NULL', (model_id, version_id))
-                    else:
-                        cursor.execute('DELETE FROM images WHERE model_id = ? AND version_id IS NULL AND local_path IS NOT NULL', (model_id,))
+                    image_table = "images" if version_id else "legacy_model_images"
+                    image_owner_column = "version_id" if version_id else "model_id"
+                    image_owner_id = version_id or model_id
+                    cursor.execute(
+                        f"DELETE FROM {image_table} "
+                        f"WHERE {image_owner_column}=? AND local_path IS NOT NULL",
+                        (image_owner_id,),
+                    )
                 except sqlite3.Error:
                     pass
                 for idx, p in enumerate(image_paths):
-                    cursor.execute('''
-                        INSERT INTO images (model_id, version_id, url, local_path, position, is_gif)
-                        VALUES (?, ?, ?, ?, ?, ?)
-                    ''', (model_id, version_id, None, p, idx, 1 if str(p).lower().endswith('.gif') else 0))
+                    existing = cursor.execute(
+                        f"""
+                        SELECT id FROM {image_table}
+                        WHERE {image_owner_column}=? AND position=?
+                        ORDER BY id LIMIT 1
+                        """,
+                        (image_owner_id, idx),
+                    ).fetchone()
+                    image_values = (
+                        None,
+                        p,
+                        idx,
+                        1 if str(p).lower().endswith('.gif') else 0,
+                    )
+                    if existing:
+                        cursor.execute(
+                            f"""
+                            UPDATE {image_table}
+                            SET url=?, local_path=?, position=?, is_gif=?
+                            WHERE id=?
+                            """,
+                            image_values + (existing[0],),
+                        )
+                    else:
+                        image_count = cursor.execute(
+                            f"SELECT COUNT(*) FROM {image_table} "
+                            f"WHERE {image_owner_column}=?",
+                            (image_owner_id,),
+                        ).fetchone()[0]
+                        if image_count >= MAX_IMAGES_PER_MODEL:
+                            continue
+                        cursor.execute(
+                            f"""
+                            INSERT INTO {image_table}
+                                ({image_owner_column}, url, local_path, position, is_gif)
+                            VALUES (?, ?, ?, ?, ?)
+                            """,
+                            (image_owner_id,) + image_values,
+                        )
 
             self.conn.commit()
             return True
@@ -91,9 +115,9 @@ class DatabaseDownloadsMixin:
         try:
             cursor = self.conn.cursor()
             cursor.execute('''
-                SELECT d.download_date, d.file_path,
-                       m.model_id, m.name AS model_name, m.type AS model_type, m.url AS model_url, m.metadata AS model_metadata,
-                       v.version_id, v.name AS version, v.metadata AS version_metadata
+                SELECT d.download_date, d.file_path, d.model_name AS download_model_name,
+                       m.model_id, m.type AS model_type, m.url AS model_url, m.raw_json AS model_metadata,
+                       v.version_id, v.name AS version, v.raw_json AS version_metadata
                 FROM downloads d
                 JOIN models m ON m.model_id = d.model_id
                 JOIN versions v ON v.version_id = d.version_id
@@ -103,22 +127,19 @@ class DatabaseDownloadsMixin:
             row = cursor.fetchone()
             if not row:
                 return None
-            (download_date, file_path, mid, model_name, model_type, model_url, model_meta, vid, version_name, version_meta) = row
-            try:
-                mmeta = json.loads(model_meta or '{}')
-            except Exception:
-                mmeta = {}
-            try:
-                vmeta = json.loads(version_meta or '{}')
-            except Exception:
-                vmeta = {}
-            cursor.execute('''SELECT local_path FROM images WHERE model_id = ? AND (version_id = ? OR ? IS NULL) AND local_path IS NOT NULL ORDER BY position ASC''', (model_id, version_id, version_id))
+            (
+                download_date, file_path, download_model_name, mid, model_type,
+                model_url, model_meta, vid, version_name, version_meta,
+            ) = row
+            mmeta = load_model_payload(cursor, mid, model_meta, download_model_name)
+            vmeta = load_version_payload(cursor, vid, version_meta)
+            cursor.execute('''SELECT local_path FROM images WHERE version_id = ? AND local_path IS NOT NULL ORDER BY position ASC''', (version_id,))
             imgs = [r[0] for r in cursor.fetchall() if r and r[0] and os.path.isfile(r[0])]
             return {
                 'download_date': download_date,
                 'file_path': file_path,
                 'model_id': mid,
-                'model_name': model_name,
+                'model_name': mmeta.get('name'),
                 'model_type': model_type,
                 'model_url': model_url,
                 'version': version_name,
@@ -137,7 +158,7 @@ class DatabaseDownloadsMixin:
             with self._lock:
                 cursor = self.conn.cursor()
                 cursor.execute('''
-                    SELECT d.model_id, d.version_id, m.metadata, v.metadata
+                    SELECT d.model_id, d.version_id, m.raw_json, v.raw_json
                     FROM downloads d
                     LEFT JOIN models m ON m.model_id = d.model_id
                     LEFT JOIN versions v ON v.version_id = d.version_id
@@ -152,19 +173,12 @@ class DatabaseDownloadsMixin:
                 model_id, version_id, model_metadata, version_metadata = row
                 cursor.execute('''
                     SELECT local_path FROM images
-                    WHERE model_id = ? AND (version_id = ? OR version_id IS NULL)
+                    WHERE version_id = ?
                     ORDER BY position ASC
-                ''', (model_id, version_id))
+                ''', (version_id,))
                 image_paths = [image[0] for image in cursor.fetchall() if image[0]]
-
-            try:
-                model_metadata = json.loads(model_metadata or '{}')
-            except (TypeError, ValueError):
-                model_metadata = {}
-            try:
-                version_metadata = json.loads(version_metadata or '{}')
-            except (TypeError, ValueError):
-                version_metadata = {}
+                model_metadata = load_model_payload(cursor, model_id, model_metadata)
+                version_metadata = load_version_payload(cursor, version_id, version_metadata)
 
             return {
                 'model_id': model_id,
@@ -264,36 +278,29 @@ class DatabaseDownloadsMixin:
         try:
             cursor = self.conn.cursor()
             cursor.execute('''
-                SELECT d.id, d.download_date, d.main_tag,
-                       m.model_id, m.name AS model_name, m.metadata AS model_metadata, m.tags,
+                SELECT d.id, d.download_date, d.main_tag, d.model_name AS download_model_name,
+                       m.model_id, m.name AS model_name, m.raw_json AS model_metadata,
                        v.version_id, v.name AS version
                 FROM downloads d
                 JOIN models m ON m.model_id = d.model_id
                 JOIN versions v ON v.version_id = d.version_id
-                WHERE d.status IN ('Completed','Imported','Missing')
+                WHERE d.status = 'Completed'
                 ORDER BY d.download_date DESC
             ''')
             rows = cursor.fetchall()
             results = []
-            for (row_id, download_date, main_tag, model_id, model_name, model_meta, tags_json, version_id, version_name) in rows:
-                try:
-                    mmeta = json.loads(model_meta or '{}')
-                except Exception:
-                    mmeta = {}
-
-                try:
-                    db_tags = json.loads(tags_json or '[]')
-                    if db_tags and ('tags' not in mmeta or not mmeta['tags']):
-                        mmeta['tags'] = db_tags
-                except Exception:
-                    pass
-                cursor.execute('SELECT local_path FROM images WHERE model_id = ? AND local_path IS NOT NULL ORDER BY position ASC', (model_id,))
+            for (
+                row_id, download_date, main_tag, download_model_name, model_id,
+                model_name, model_meta, version_id, version_name,
+            ) in rows:
+                mmeta = load_model_payload(cursor, model_id, model_meta, download_model_name)
+                cursor.execute('SELECT local_path FROM images WHERE version_id = ? AND local_path IS NOT NULL ORDER BY position ASC', (version_id,))
                 img_rows = cursor.fetchall()
                 images = [r[0] for r in img_rows if r and r[0] and os.path.isfile(r[0])]
                 results.append({
                     'id': row_id,
                     'model_id': model_id,
-                    'model_name': model_name,
+                    'model_name': mmeta.get('name'),
                     'version': version_name,
                     'version_id': version_id,
                     'metadata': mmeta,
@@ -314,6 +321,7 @@ class DatabaseDownloadsMixin:
             status = "Failed"
         try:
             cursor = self.conn.cursor()
+            primary_tag = primary_tag or select_main_tag(model_data.get('tags'))
             try:
                 cursor.execute('''SELECT id, status, file_sha256, file_path FROM downloads WHERE model_id=? AND version_id=? ORDER BY download_date DESC LIMIT 1''', (
                     model_data.get('id'), version.get('id')))
@@ -372,7 +380,7 @@ class DatabaseDownloadsMixin:
                     SELECT DISTINCT v.base_model
                     FROM versions v
                     JOIN downloads d ON d.version_id = v.version_id
-                    WHERE d.status IN ('Completed','Imported','Missing')
+                    WHERE d.status = 'Completed'
                       AND v.base_model IS NOT NULL
                       AND TRIM(v.base_model) <> ''
                     ORDER BY v.base_model ASC
@@ -393,7 +401,7 @@ class DatabaseDownloadsMixin:
                     SELECT DISTINCT m.type
                     FROM models m
                     JOIN downloads d ON d.model_id = m.model_id
-                    WHERE d.status IN ('Completed','Imported','Missing')
+                    WHERE d.status = 'Completed'
                       AND m.type IS NOT NULL
                       AND TRIM(m.type) <> ''
                     ORDER BY m.type ASC

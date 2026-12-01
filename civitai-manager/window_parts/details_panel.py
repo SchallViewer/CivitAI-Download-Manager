@@ -1,14 +1,32 @@
 # details_panel.py
+import os
+
 from PyQt5.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QScrollArea, QGroupBox, QListWidget,
-    QListWidgetItem, QTextEdit, QPushButton, QLabel, QSizePolicy
+    QListWidgetItem, QTextEdit, QPushButton, QLabel, QSizePolicy, QLineEdit
 )
-from PyQt5.QtGui import QFont, QPixmap
-from PyQt5.QtCore import Qt, QSize, QUrl
+from PyQt5.QtGui import QFont, QPixmap, QIcon
+from PyQt5.QtCore import Qt, QSize, QUrl, pyqtSignal
 from PyQt5.QtGui import QDesktopServices
 
 from constants import PRIMARY_COLOR, SECONDARY_TEXT, BACKGROUND_COLOR, CARD_BACKGROUND, TEXT_COLOR
 from ui_helpers import ImageLoaderThread
+
+
+class FocusAwareLineEdit(QLineEdit):
+    focusLost = pyqtSignal()
+    escapePressed = pyqtSignal()
+
+    def focusOutEvent(self, event):
+        super().focusOutEvent(event)
+        self.focusLost.emit()
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key_Escape:
+            self.escapePressed.emit()
+            return
+        super().keyPressEvent(event)
+
 
 class DetailsPanelBuilder:
     """
@@ -47,6 +65,10 @@ class DetailsPanelBuilder:
         details_layout = QVBoxLayout(details_container)
         details_layout.setContentsMargins(20, 20, 20, 20)
         details_layout.setSpacing(20)
+        icons_dir = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+            "icons",
+        )
 
         # Header (left image + carousel, right info block)
         header_layout = QHBoxLayout()
@@ -92,6 +114,27 @@ class DetailsPanelBuilder:
         carousel_layout.addWidget(host.next_image_btn)
 
         image_container_layout.addWidget(carousel_controls)
+
+        host.manage_images_btn = QPushButton()
+        host.manage_images_btn.setIcon(QIcon(os.path.join(icons_dir, "edit.png")))
+        host.manage_images_btn.setIconSize(QSize(18, 18))
+        host.manage_images_btn.setFixedSize(34, 30)
+        host.manage_images_btn.setToolTip("Manage showcase images")
+        host.manage_images_btn.setStyleSheet(
+            f"""
+            QPushButton {{
+                background-color: {PRIMARY_COLOR.name()};
+                border: 0;
+                border-radius: 4px;
+            }}
+            QPushButton:hover {{
+                background-color: #9575cd;
+            }}
+            """
+        )
+        host.manage_images_btn.clicked.connect(host.open_image_manager)
+        host.manage_images_btn.setVisible(False)
+        image_container_layout.addWidget(host.manage_images_btn, alignment=Qt.AlignCenter)
         header_layout.addWidget(image_container)
 
         # Info block with constrained width so long titles don't stretch splitter
@@ -108,6 +151,47 @@ class DetailsPanelBuilder:
         host.model_name.setStyleSheet(f"color: {PRIMARY_COLOR.name()};")
         host.model_name.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
         info_layout.addWidget(host.model_name)
+
+        host.model_name_edit = FocusAwareLineEdit()
+        host.model_name_edit.setVisible(False)
+        host.model_name_edit.setStyleSheet(
+            f"""
+            QLineEdit {{
+                background-color: {BACKGROUND_COLOR.name()};
+                color: {TEXT_COLOR.name()};
+                border: 1px solid #666;
+                border-radius: 4px;
+                padding: 5px;
+            }}
+            QLineEdit:focus {{
+                border: 1px solid {PRIMARY_COLOR.name()};
+            }}
+            """
+        )
+        host.model_name_edit.returnPressed.connect(host.commit_model_name_edit)
+        host.model_name_edit.focusLost.connect(host.cancel_model_name_edit)
+        host.model_name_edit.escapePressed.connect(host.cancel_model_name_edit)
+        info_layout.addWidget(host.model_name_edit)
+
+        host.model_name_error = QLabel()
+        host.model_name_error.setWordWrap(True)
+        host.model_name_error.setStyleSheet("color: #f44336;")
+        host.model_name_error.setVisible(False)
+        info_layout.addWidget(host.model_name_error)
+
+        host.edit_model_name_btn = QPushButton()
+        host.edit_model_name_btn.setIcon(QIcon(os.path.join(icons_dir, "edit.png")))
+        host.edit_model_name_btn.setIconSize(QSize(18, 18))
+        host.edit_model_name_btn.setFixedSize(30, 26)
+        host.edit_model_name_btn.setToolTip("Edit model name")
+        host.edit_model_name_btn.setStyleSheet(
+            """
+            QPushButton { background-color: #666; border: 0; border-radius: 4px; }
+            QPushButton:hover { background-color: #888; }
+            """
+        )
+        host.edit_model_name_btn.clicked.connect(host.begin_model_name_edit)
+        info_layout.addWidget(host.edit_model_name_btn, alignment=Qt.AlignLeft)
 
         host.model_id_label = QLabel()
         host.model_id_label.setFont(QFont("Segoe UI", 10))
@@ -138,6 +222,27 @@ class DetailsPanelBuilder:
             f"background-color: {SECONDARY_TEXT.name()}; color: white; padding: 2px 6px; border-radius: 4px;"
         )
         tags_row.addWidget(host.model_primary_tag_label)
+
+        host.edit_main_tag_btn = QPushButton()
+        host.edit_main_tag_btn.setIcon(QIcon(os.path.join(icons_dir, "edit.png")))
+        host.edit_main_tag_btn.setIconSize(QSize(14, 14))
+        host.edit_main_tag_btn.setFixedSize(24, 22)
+        host.edit_main_tag_btn.setToolTip("Change main tag")
+        host.edit_main_tag_btn.setStyleSheet(
+            f"""
+            QPushButton {{
+                background-color: {PRIMARY_COLOR.name()};
+                border: 0;
+                border-radius: 4px;
+            }}
+            QPushButton:hover {{
+                background-color: #9575cd;
+            }}
+            """
+        )
+        host.edit_main_tag_btn.clicked.connect(host.change_main_tag)
+        host.edit_main_tag_btn.setVisible(False)
+        tags_row.addWidget(host.edit_main_tag_btn)
 
         host.model_base_tag = QLabel()
         host.model_base_tag.setFont(QFont("Segoe UI", 10))
@@ -409,9 +514,12 @@ class DetailsPanelBuilder:
         version_layout.addWidget(host.download_btn)
 
         # Custom download tags input (visible only in Search Explorer)
-        from PyQt5.QtWidgets import QLineEdit
-        host.custom_tags_input = QLineEdit()
+        host.custom_tags_input = FocusAwareLineEdit()
         host.custom_tags_input.setPlaceholderText("Add custom tags (comma separated) to append to filename")
+        host.custom_tags_input.returnPressed.connect(host.commit_filename_edit)
+        host.custom_tags_input.focusLost.connect(host.cancel_filename_edit)
+        host.custom_tags_input.escapePressed.connect(host.cancel_filename_edit)
+        host.custom_tags_input.textChanged.connect(host._set_filename_confirm_enabled)
         host.custom_tags_input.setStyleSheet(
             f"""
             QLineEdit {{
@@ -426,7 +534,37 @@ class DetailsPanelBuilder:
             }}
             """
         )
-        version_layout.addWidget(host.custom_tags_input)
+        host.filename_extension_label = QLabel()
+        host.filename_extension_label.setStyleSheet(f"color: {SECONDARY_TEXT.name()};")
+        host.filename_extension_label.setVisible(False)
+        host.filename_edit_btn = QPushButton()
+        host.filename_edit_btn.setIcon(QIcon(os.path.join(icons_dir, "edit.png")))
+        host.filename_edit_btn.setIconSize(QSize(18, 18))
+        host.filename_edit_btn.setFixedSize(30, 28)
+        host.filename_edit_btn.setToolTip("Edit filename")
+        host.filename_edit_btn.setStyleSheet(
+            f"""
+            QPushButton {{
+                background-color: {PRIMARY_COLOR.name()};
+                border: 0;
+                border-radius: 4px;
+            }}
+            QPushButton:hover {{
+                background-color: #9575cd;
+            }}
+            QPushButton:disabled {{
+                background-color: #555;
+            }}
+            """
+        )
+        host.filename_edit_btn.setVisible(False)
+        host.filename_edit_btn.setFocusPolicy(Qt.NoFocus)
+        host.filename_edit_btn.clicked.connect(host.toggle_filename_edit)
+        filename_row = QHBoxLayout()
+        filename_row.addWidget(host.custom_tags_input, stretch=1)
+        filename_row.addWidget(host.filename_extension_label)
+        filename_row.addWidget(host.filename_edit_btn)
+        version_layout.addLayout(filename_row)
 
         # Downloaded filename display (visible only in Downloaded Explorer)
         host.downloaded_filename_group = QGroupBox("Downloaded File")

@@ -27,11 +27,12 @@ class ToolbarBuilder:
 
         script_dir = os.path.dirname(os.path.abspath(__file__))
         icons_dir = os.path.join(os.path.dirname(script_dir), "icons")
-
         host.search_action = QAction(QIcon(os.path.join(icons_dir, "search.png")), "Search", host)
         host.downloads_action = QAction(QIcon(os.path.join(icons_dir, "downloads.png")), "Downloads", host)
         host.history_action = QAction(QIcon(os.path.join(icons_dir, "history.png")), "History", host)
         host.settings_action = QAction(QIcon(os.path.join(icons_dir, "setting.png")), "Settings", host)
+        host.debugging_action = QAction(QIcon(os.path.join(icons_dir, "debug.png")), "", host)
+        host.debugging_action.setToolTip("Debugging")
         host.downloaded_explorer_action = QAction(
             QIcon(os.path.join(icons_dir, "donwloads_explorer.png")),
             "Downloaded Explorer",
@@ -45,5 +46,6 @@ class ToolbarBuilder:
         toolbar.addAction(host.history_action)
         toolbar.addSeparator()
         toolbar.addAction(host.settings_action)
+        toolbar.addAction(host.debugging_action)
 
         return toolbar

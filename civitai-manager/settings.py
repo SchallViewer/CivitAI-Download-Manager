@@ -54,6 +54,7 @@ class SettingsManager:
             "nsfw_filter": True,
             "auto_import": True,
             "auto_load_popular": False,
+            "debug_options": {},
             "priority_tags": "meme,concept,character,style,clothing,pose",
             "tag_aliases": "meme,concept,chr,style,clothing,pose",
             "registry_path": r"HKCU\\Software\\CivitaiManager\\DownloadManager",
@@ -301,6 +302,7 @@ class SettingsManager:
             "nsfw_filter": bool(self.defaults["nsfw_filter"]),
             "auto_import": bool(self.defaults["auto_import"]),
             "auto_load_popular": bool(self.defaults["auto_load_popular"]),
+            "debug_options": copy.deepcopy(self.defaults["debug_options"]),
             "priority_tags": str(self.defaults["priority_tags"]),
             "tag_aliases": str(self.defaults["tag_aliases"]),
             "registry_path": str(self.defaults["registry_path"]),
@@ -352,6 +354,7 @@ class SettingsManager:
             "nsfw_filter": self._config_data.get("nsfw_filter", self.defaults["nsfw_filter"]),
             "auto_import": self._config_data.get("auto_import", self.defaults["auto_import"]),
             "auto_load_popular": self._config_data.get("auto_load_popular", self.defaults["auto_load_popular"]),
+            "debug_options": self._config_data.get("debug_options", self.defaults["debug_options"]),
             "priority_tags": self._config_data.get("priority_tags", self.defaults["priority_tags"]),
             "tag_aliases": self._config_data.get("tag_aliases", self.defaults["tag_aliases"]),
             "registry_path": self._config_data.get("registry_path", self.defaults["registry_path"]),
@@ -383,6 +386,10 @@ class SettingsManager:
             if isinstance(value, dict):
                 return value
             raise ValueError("'model_type_enabled' must be a dictionary.")
+        if key == "debug_options":
+            if isinstance(value, dict):
+                return value
+            raise ValueError("'debug_options' must be a dictionary.")
         return value
 
     def validate_config_integrity(self, raise_on_error=False):

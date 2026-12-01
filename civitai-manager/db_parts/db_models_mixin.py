@@ -1,121 +1,382 @@
 import json
+import os
+from image_storage import MAX_IMAGES_PER_MODEL
+from .db_normalization import (
+    load_version_payload,
+    normalize_key,
+    normalize_tags,
+    upsert_files,
+    upsert_model,
+    upsert_version,
+)
 
 
 class DatabaseModelsMixin:
+    def is_model_name_available(self, name, model_id=None):
+        key = normalize_key(name)
+        if not key:
+            return False
+        with self._lock:
+            rows = self.conn.execute(
+                "SELECT model_id, name FROM models WHERE name IS NOT NULL"
+            ).fetchall()
+        return not any(
+            str(existing_id) != str(model_id) and normalize_key(existing_name) == key
+            for existing_id, existing_name in rows
+        )
+
+    def rename_model(self, model_id, name):
+        name = str(name or "").strip()
+        key = normalize_key(name)
+        if not model_id or not key:
+            return False, "A model name is required."
+        try:
+            with self._lock:
+                cursor = self.conn.cursor()
+                rows = cursor.execute(
+                    "SELECT model_id, name FROM models WHERE name IS NOT NULL"
+                ).fetchall()
+                if any(
+                    str(existing_id) != str(model_id) and normalize_key(existing_name) == key
+                    for existing_id, existing_name in rows
+                ):
+                    return False, "That model name is already in use."
+                cursor.execute(
+                    "UPDATE models SET name=? WHERE model_id=?",
+                    (name, model_id),
+                )
+                if cursor.rowcount == 0:
+                    return False, "The model is not saved in the database."
+                cursor.execute(
+                    "UPDATE downloads SET model_name=? WHERE model_id=?",
+                    (name, model_id),
+                )
+                self.conn.commit()
+            return True, None
+        except Exception as e:
+            self.conn.rollback()
+            return False, str(e)
+
+    def get_model_tags(self, model_id):
+        with self._lock:
+            rows = self.conn.execute(
+                """
+                SELECT t.name
+                FROM model_tags mt
+                JOIN tags t ON t.tag_id=mt.tag_id
+                WHERE mt.model_id=?
+                ORDER BY mt.position
+                """,
+                (model_id,),
+            ).fetchall()
+        return [row[0] for row in rows]
+
+    def update_main_tag(self, model_id, tag_name):
+        normalized = normalize_tags([tag_name])
+        if not model_id or not normalized:
+            return False, "A tag name is required."
+        name, key = normalized[0]
+        try:
+            with self._lock:
+                cursor = self.conn.cursor()
+                if not cursor.execute(
+                    "SELECT 1 FROM models WHERE model_id=?", (model_id,)
+                ).fetchone():
+                    return False, "The model is not saved in the database."
+
+                cursor.execute(
+                    "INSERT OR IGNORE INTO tags (name, name_key) VALUES (?, ?)",
+                    (name, key),
+                )
+                tag_id, name = cursor.execute(
+                    "SELECT tag_id, name FROM tags WHERE name_key=?", (key,)
+                ).fetchone()
+                other_tag_ids = [
+                    row[0] for row in cursor.execute(
+                        """
+                        SELECT tag_id FROM model_tags
+                        WHERE model_id=? AND tag_id<>?
+                        ORDER BY position
+                        """,
+                        (model_id, tag_id),
+                    ).fetchall()
+                ]
+                cursor.execute("DELETE FROM model_tags WHERE model_id=?", (model_id,))
+                for position, related_tag_id in enumerate([tag_id] + other_tag_ids):
+                    cursor.execute(
+                        """
+                        INSERT INTO model_tags (model_id, tag_id, position)
+                        VALUES (?, ?, ?)
+                        """,
+                        (model_id, related_tag_id, position),
+                    )
+                cursor.execute(
+                    "UPDATE downloads SET main_tag=? WHERE model_id=?",
+                    (name, model_id),
+                )
+                self.conn.commit()
+            return True, None
+        except Exception as e:
+            self.conn.rollback()
+            return False, str(e)
+
+    def get_version_images(self, version_id):
+        with self._lock:
+            rows = self.conn.execute(
+                """
+                SELECT id, url, local_path, position
+                FROM images
+                WHERE version_id=?
+                ORDER BY position, id
+                """,
+                (version_id,),
+            ).fetchall()
+        return [
+            {
+                "id": row[0],
+                "url": row[1],
+                "local_path": row[2],
+                "position": row[3] if row[3] is not None else index,
+            }
+            for index, row in enumerate(rows)
+        ]
+
+    def update_version_image(self, image_id, version_id, local_path):
+        with self._lock:
+            cursor = self.conn.execute(
+                """
+                UPDATE images SET url=NULL, local_path=?
+                WHERE id=? AND version_id=?
+                """,
+                (local_path, image_id, version_id),
+            )
+            if cursor.rowcount:
+                self.conn.commit()
+                return True
+            self.conn.rollback()
+            return False
+
+    def delete_version_image(self, image_id, version_id):
+        try:
+            with self._lock:
+                cursor = self.conn.cursor()
+                row = cursor.execute(
+                    "SELECT local_path FROM images WHERE id=? AND version_id=?",
+                    (image_id, version_id),
+                ).fetchone()
+                if not row:
+                    return False, None
+                cursor.execute(
+                    "DELETE FROM images WHERE id=? AND version_id=?",
+                    (image_id, version_id),
+                )
+                remaining = cursor.execute(
+                    """
+                    SELECT id FROM images
+                    WHERE version_id=?
+                    ORDER BY position, id
+                    """,
+                    (version_id,),
+                ).fetchall()
+                for position, (remaining_id,) in enumerate(remaining):
+                    cursor.execute(
+                        "UPDATE images SET position=? WHERE id=?",
+                        (position, remaining_id),
+                    )
+                self.conn.commit()
+            return True, row[0]
+        except Exception:
+            self.conn.rollback()
+            raise
+
+    def is_image_path_referenced(self, local_path):
+        if not local_path:
+            return False
+        with self._lock:
+            return self.conn.execute(
+                "SELECT 1 FROM images WHERE local_path=? LIMIT 1",
+                (local_path,),
+            ).fetchone() is not None
+
+    def rename_downloaded_file(
+        self, model_id, version_id, old_path, new_path, old_name, new_name
+    ):
+        try:
+            with self._lock:
+                cursor = self.conn.cursor()
+                if old_path:
+                    cursor.execute(
+                        """
+                        UPDATE files SET name=?, path=?
+                        WHERE version_id=?
+                          AND (path=? OR (path IS NULL AND name=?))
+                        """,
+                        (new_name, new_path, version_id, old_path, old_name),
+                    )
+                    cursor.execute(
+                        """
+                        UPDATE downloads SET file_path=?, original_file_name=?
+                        WHERE model_id=? AND version_id=? AND file_path=?
+                        """,
+                        (new_path, new_name, model_id, version_id, old_path),
+                    )
+                else:
+                    cursor.execute(
+                        """
+                        UPDATE files SET name=?, path=?
+                        WHERE version_id=? AND path IS NULL AND name=?
+                        """,
+                        (new_name, new_path, version_id, old_name),
+                    )
+                    cursor.execute(
+                        """
+                        UPDATE downloads SET file_path=?, original_file_name=?
+                        WHERE model_id=? AND version_id=? AND file_path IS NULL
+                          AND original_file_name=?
+                        """,
+                        (new_path, new_name, model_id, version_id, old_name),
+                    )
+                if cursor.rowcount == 0:
+                    self.conn.rollback()
+                    return False
+                self.conn.commit()
+            return True
+        except Exception:
+            self.conn.rollback()
+            raise
+
     def store_model(self, model_data, auto_commit=True):
         """Store model metadata in the database"""
         try:
             with self._lock:
                 cursor = self.conn.cursor()
-                model_id = model_data.get('id')
-                if not model_id:
+                if not upsert_model(cursor, model_data):
+                    if auto_commit:
+                        self.conn.rollback()
                     return False
-
-                model_url = f"https://civitai.com/models/{model_id}"
-
-                cursor.execute('''
-                    INSERT INTO models (model_id, name, type, base_model, creator, url, description, tags, published_at, updated_at, metadata)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    ON CONFLICT(model_id) DO UPDATE SET
-                        name=excluded.name,
-                        type=excluded.type,
-                        base_model=excluded.base_model,
-                        creator=excluded.creator,
-                        url=excluded.url,
-                        description=excluded.description,
-                        tags=excluded.tags,
-                        published_at=excluded.published_at,
-                        updated_at=excluded.updated_at,
-                        metadata=excluded.metadata
-                ''', (
-                    model_id,
-                    model_data.get('name', 'Unknown'),
-                    model_data.get('type'),
-                    model_data.get('baseModel') or model_data.get('base_model'),
-                    (model_data.get('creator') or {}).get('username') if isinstance(model_data.get('creator'), dict) else str(model_data.get('creator') or ''),
-                    model_url,
-                    model_data.get('description'),
-                    json.dumps(model_data.get('tags', [])),
-                    model_data.get('publishedAt') or model_data.get('createdAt') or model_data.get('created_at') or model_data.get('published_at'),
-                    model_data.get('updatedAt') or model_data.get('updated_at'),
-                    json.dumps(model_data)
-                ))
                 if auto_commit:
                     self.conn.commit()
                 return True
         except Exception as e:
+            if auto_commit:
+                self.conn.rollback()
             print(f"Error storing model: {e}")
             return False
 
-    def store_version(self, version_data, auto_commit=True):
+    def store_version(
+        self,
+        version_data,
+        auto_commit=True,
+        file_path=None,
+        file_sha256=None,
+        original_file_name=None,
+    ):
         """Store version metadata in the database"""
         try:
             with self._lock:
                 cursor = self.conn.cursor()
-                version_id = version_data.get('id')
-                model_id = version_data.get('modelId') or (version_data.get('model') or {}).get('id')
-
-                if not version_id or not model_id:
+                if not upsert_version(cursor, version_data):
+                    if auto_commit:
+                        self.conn.rollback()
                     return False
-
-                cursor.execute('''
-                    INSERT INTO versions (version_id, model_id, name, base_model, published_at, updated_at, trained_words, metadata)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                    ON CONFLICT(version_id) DO UPDATE SET
-                        model_id=excluded.model_id,
-                        name=excluded.name,
-                        base_model=excluded.base_model,
-                        published_at=excluded.published_at,
-                        updated_at=excluded.updated_at,
-                        trained_words=excluded.trained_words,
-                        metadata=excluded.metadata
-                ''', (
+                version_id = version_data.get('id')
+                file_entries = version_data.get('files')
+                path_matched = upsert_files(
+                    cursor,
                     version_id,
-                    model_id,
-                    version_data.get('name', 'Unknown'),
-                    version_data.get('baseModel') or version_data.get('base_model'),
-                    version_data.get('publishedAt') or version_data.get('createdAt') or version_data.get('created_at') or version_data.get('published_at'),
-                    version_data.get('updatedAt') or version_data.get('updated_at'),
-                    json.dumps(version_data.get('trainedWords') or []),
-                    json.dumps(version_data)
-                ))
+                    file_entries,
+                    path_hint=file_path,
+                    path_sha256=file_sha256,
+                    path_name=original_file_name or (os.path.basename(file_path) if file_path else None),
+                )
+                if file_path and not path_matched:
+                    hashes = {'SHA256': file_sha256} if file_sha256 else {}
+                    size_kb = (
+                        os.path.getsize(file_path) / 1024
+                        if os.path.isfile(file_path)
+                        else None
+                    )
+                    upsert_files(
+                        cursor,
+                        version_id,
+                        [{
+                            'name': original_file_name or os.path.basename(file_path),
+                            'type': 'Model',
+                            'sizeKB': size_kb,
+                            'format': os.path.splitext(file_path)[1].lstrip('.').lower() or None,
+                            'hashes': hashes,
+                            'primary': True,
+                        }],
+                        path_hint=file_path,
+                        path_sha256=file_sha256,
+                        path_name=original_file_name or os.path.basename(file_path),
+                    )
                 if auto_commit:
                     self.conn.commit()
                 return True
         except Exception as e:
+            if auto_commit:
+                self.conn.rollback()
             print(f"Error storing version: {e}")
             return False
 
     def store_image(self, model_id, version_id, url, local_path, position=0, nsfw=False, width=None, height=None, is_gif=False, auto_commit=True):
-        """Store image metadata in the database"""
+        """Insert or update one image per model/version position."""
         try:
             with self._lock:
                 cursor = self.conn.cursor()
+                if not version_id:
+                    table = "legacy_model_images"
+                    owner_column = "model_id"
+                    owner_id = model_id
+                else:
+                    table = "images"
+                    owner_column = "version_id"
+                    owner_id = version_id
 
-                cursor.execute("PRAGMA table_info(images)")
-                columns_info = cursor.fetchall()
-                available_columns = [col[1] for col in columns_info]
-
-                base_columns = ['model_id', 'version_id', 'url', 'local_path', 'position', 'is_gif']
-                values = [model_id, version_id, url, local_path, position, int(is_gif)]
-
-                if 'nsfw' in available_columns:
-                    base_columns.append('nsfw')
-                    values.append(int(nsfw))
-                if 'width' in available_columns and width is not None:
-                    base_columns.append('width')
-                    values.append(width)
-                if 'height' in available_columns and height is not None:
-                    base_columns.append('height')
-                    values.append(height)
-
-                placeholders = ', '.join(['?'] * len(values))
-                columns_str = ', '.join(base_columns)
-
-                cursor.execute(f'''
-                    INSERT OR REPLACE INTO images ({columns_str})
-                    VALUES ({placeholders})
-                ''', values)
+                existing = cursor.execute(
+                    f"""
+                    SELECT id FROM {table}
+                    WHERE {owner_column}=? AND position IS ?
+                    ORDER BY id LIMIT 1
+                    """,
+                    (owner_id, position),
+                ).fetchone()
+                values = (
+                    url,
+                    local_path,
+                    position,
+                    int(is_gif),
+                    width,
+                    height,
+                    int(nsfw),
+                )
+                if existing:
+                    cursor.execute(
+                        f"""
+                        UPDATE {table}
+                        SET url=?, local_path=?, position=?, is_gif=?,
+                            width=?, height=?, nsfw_level=?
+                        WHERE id=?
+                        """,
+                        values + (existing[0],),
+                    )
+                else:
+                    count = cursor.execute(
+                        f"SELECT COUNT(*) FROM {table} WHERE {owner_column}=?",
+                        (owner_id,),
+                    ).fetchone()[0]
+                    if count >= MAX_IMAGES_PER_MODEL:
+                        return False
+                    cursor.execute(
+                        f"""
+                        INSERT INTO {table}
+                            ({owner_column}, url, local_path, position, is_gif,
+                             width, height, nsfw_level)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (owner_id,) + values,
+                    )
 
                 if auto_commit:
                     self.conn.commit()
@@ -130,29 +391,17 @@ class DatabaseModelsMixin:
         try:
             with self._lock:
                 cur = self.conn.cursor()
-                cur.execute('''SELECT version_id, name, base_model, published_at, updated_at, trained_words, metadata FROM versions WHERE model_id=? ORDER BY published_at DESC, name ASC''', (model_id,))
+                cur.execute('''
+                    SELECT version_id, raw_json
+                    FROM versions
+                    WHERE model_id=?
+                    ORDER BY published_at DESC, name ASC
+                ''', (model_id,))
                 rows = cur.fetchall()
-                for (vid, name, base_model, pub, upd, trained_words_json, meta_json) in rows:
-                    try:
-                        trained_words = json.loads(trained_words_json) if trained_words_json else []
-                    except Exception:
-                        trained_words = []
-                    try:
-                        meta = json.loads(meta_json) if meta_json else {}
-                    except Exception:
-                        meta = {}
-                    v = {
-                        'id': vid,
-                        'name': name,
-                        'baseModel': base_model,
-                        'publishedAt': pub,
-                        'updatedAt': upd,
-                        'trainedWords': trained_words,
-                    }
-                    for k, val in meta.items():
-                        if k not in v:
-                            v[k] = val
-                    out.append(v)
+                out = [
+                    load_version_payload(cur, version_id, raw_json)
+                    for version_id, raw_json in rows
+                ]
         except Exception:
             pass
         return out

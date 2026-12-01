@@ -222,6 +222,9 @@ graphify-out/
 .agents/
 *.rar
 *.lnk
+backup*/
+dbmap.sqlite
+test*.py
 # Marimo
 marimo/_static/
 marimo/_lsp/

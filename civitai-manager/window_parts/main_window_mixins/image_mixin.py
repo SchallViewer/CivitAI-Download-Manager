@@ -1,9 +1,25 @@
 # image_mixin.py
+import weakref
+
 from ui_helpers import ImageLoaderThread
 from ui_components import ModelCard
 
 
 class ImageMixin:
+    def _start_card_image_load(self, card, image_url, headers):
+        request_id = object()
+        targets = getattr(self, '_card_image_request_targets', None)
+        if targets is None:
+            targets = self._card_image_request_targets = {}
+        targets[request_id] = weakref.ref(card)
+        card.destroyed.connect(
+            lambda _object=None, key=request_id: targets.pop(key, None)
+        )
+        thread = ImageLoaderThread(image_url, request_id, headers=headers)
+        thread.image_loaded.connect(self.set_card_image)
+        thread.start()
+        self.image_loader_threads.append(thread)
+
     def load_model_image(self, card, image_url):
         headers = self.api.headers if hasattr(self, 'api') else None
         generation = int(getattr(self, '_ui_generation', 0))
@@ -12,13 +28,17 @@ class ImageMixin:
             setattr(card, '_image_request_generation', generation)
         except Exception:
             pass
-        thread = ImageLoaderThread(image_url, card, headers=headers)
-        thread.image_loaded.connect(self.set_card_image)
-        thread.start()
-        self.image_loader_threads.append(thread)
+        self._start_card_image_load(card, image_url, headers)
 
-    def set_card_image(self, url, data_bytes, card):
+    def set_card_image(self, url, data_bytes, request_id):
         try:
+            target_ref = getattr(self, '_card_image_request_targets', {}).pop(
+                request_id, None
+            )
+            card = target_ref() if target_ref else None
+            if card is None:
+                return
+
             try:
                 req_generation = int(getattr(card, '_image_request_generation', 0))
                 current_generation = int(getattr(self, '_ui_generation', 0))
@@ -72,10 +92,7 @@ class ImageMixin:
                                 setattr(card, '_image_request_generation', int(getattr(self, '_ui_generation', 0)))
                             except Exception:
                                 pass
-                            thread = ImageLoaderThread(cand, card, headers=headers)
-                            thread.image_loaded.connect(self.set_card_image)
-                            thread.start()
-                            self.image_loader_threads.append(thread)
+                            self._start_card_image_load(card, cand, headers)
                             return
                         except Exception:
                             continue

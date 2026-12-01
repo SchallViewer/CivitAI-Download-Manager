@@ -24,15 +24,15 @@ def _local_image_path(source):
 
 class ImageLoaderThread(QThread):
     """
-    Thread that loads an image from a URL or local path and emits (url, bytes, target_widget).
-    Used to avoid blocking the UI and to prevent race conditions by tagging requests.
+    Thread that loads an image from a URL or local path and emits (url, bytes, request_id).
+    Request IDs keep widget references out of the worker and let receivers discard stale results.
     """
     image_loaded = pyqtSignal(object, object, object)
 
-    def __init__(self, url, target_widget, headers=None):
+    def __init__(self, url, request_id, headers=None):
         super().__init__()
         self.url = url
-        self.target_widget = target_widget
+        self.request_id = request_id
         self.headers = headers or {}
 
     def run(self):
@@ -42,7 +42,7 @@ class ImageLoaderThread(QThread):
                 try:
                     with open(path, 'rb') as f:
                         data = f.read()
-                    self.image_loaded.emit(self.url, data, self.target_widget)
+                    self.image_loaded.emit(self.url, data, self.request_id)
                 except Exception as e:
                     print(f"Error loading local image '{path}': {e}")
                 return
@@ -55,7 +55,7 @@ class ImageLoaderThread(QThread):
             headers.setdefault("User-Agent", "CivitaiDownloadManager/1.0")
             resp = requests.get(self.url, headers=headers, timeout=15)
             if resp.status_code == 200:
-                self.image_loaded.emit(self.url, resp.content, self.target_widget)
+                self.image_loaded.emit(self.url, resp.content, self.request_id)
             else:
                 print(f"Failed to load image: HTTP {resp.status_code}")
         except Exception as e:

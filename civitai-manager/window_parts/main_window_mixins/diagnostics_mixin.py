@@ -1,7 +1,17 @@
 import logging
+from diagnostics_dialog import DebugOptionsDialog
 
 
 class DiagnosticsMixin:
+    def open_debug_options(self):
+        dialog = getattr(self, "_debug_options_dialog", None)
+        if dialog is None:
+            dialog = DebugOptionsDialog(self.settings_manager, self)
+            self._debug_options_dialog = dialog
+        dialog.show()
+        dialog.raise_()
+        dialog.activateWindow()
+
     def _ensure_logger(self):
         logger = getattr(self, 'logger', None)
         if logger is not None:

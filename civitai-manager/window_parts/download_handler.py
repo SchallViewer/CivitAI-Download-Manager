@@ -243,6 +243,29 @@ class DownloadHandler:
             except Exception:
                 pass
 
+        if pending_downloads:
+            try:
+                model_id = main.current_model.get('id') or main.current_model.get('model_id')
+                model_name = str(main.current_model.get('name') or '').strip()
+                saved, error = main.db_manager.rename_model(model_id, model_name)
+                if not saved and error == "The model is not saved in the database.":
+                    saved = main.db_manager.store_model(main.current_model)
+                    error = None
+                if not saved:
+                    QMessageBox.critical(
+                        main,
+                        "Download Error",
+                        error or "The model name could not be saved.",
+                    )
+                    return
+            except Exception as e:
+                QMessageBox.critical(
+                    main,
+                    "Download Error",
+                    f"The model name could not be saved before downloading:\n{e}",
+                )
+                return
+
         any_added = False
         for pending in pending_downloads:
             f = pending['file']
