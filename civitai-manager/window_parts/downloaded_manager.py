@@ -1,14 +1,37 @@
 # downloaded_manager.py - Downloaded models functionality
-from typing import Dict, List, Any
-from PyQt5.QtWidgets import QMessageBox
+import logging
+from functools import wraps
+
 from PyQt5.QtGui import QPixmap
 from PyQt5.QtCore import Qt
 from ui_components import ModelCard
-from window_parts.model_utils import ModelDataUtils
 from window_parts.model_filter_utils import ModelFilterUtils
 
+LOGGER = logging.getLogger(__name__)
+
+GRID_COLUMNS = 4
+IMMEDIATE_RENDER_THRESHOLD = 12
+RENDER_BATCH_SIZE = 6
+RENDER_TIMER_INTERVAL_MS = 16
+SCROLL_BOTTOM_THRESHOLD = 100
+SEARCH_CACHE_SIZE = 21
 LAZY_RENDER_THRESHOLD = 100
 LAZY_RENDER_BATCH_SIZE = 28
+
+
+def _log_errors(fallback=None):
+    def decorate(method):
+        @wraps(method)
+        def wrapped(self, *args, **kwargs):
+            try:
+                return method(self, *args, **kwargs)
+            except Exception:
+                LOGGER.exception("%s failed", method.__name__)
+                return fallback
+
+        return wrapped
+
+    return decorate
 
 
 class DownloadedManager:
@@ -16,17 +39,36 @@ class DownloadedManager:
     
     def __init__(self, main_window):
         self.main_window = main_window
-        self.utils = ModelDataUtils()
         self.filter_utils = ModelFilterUtils()
+
+    @staticmethod
+    def _clear_grid(grid_layout):
+        while grid_layout.count():
+            item = grid_layout.takeAt(0)
+            widget = item.widget() if item else None
+            if widget:
+                widget.setParent(None)
+
+    def _show_summary_status(self, filtered_count):
+        main = self.main_window
+        query = main.search_input.text().strip()
+        total_count = len(main._left_agg_downloaded) if hasattr(main, '_left_agg_downloaded') else 0
+
+        if query:
+            main.status_bar.showMessage(
+                f"Showing {filtered_count} of {total_count} downloaded models (filtered)"
+            )
+        else:
+            main.status_bar.showMessage(f"Showing {total_count} downloaded models")
     
     def show_downloaded_explorer(self):
         """Show downloaded models in the left grid panel."""
-        print("DEBUG: show_downloaded_explorer called - switching to downloaded explorer")
+        LOGGER.debug("Switching to downloaded explorer")
         main = self.main_window
         
         # Record previous view for caching and selection preservation
         prev_view = getattr(main, 'current_left_view', 'search')
-        print(f"DEBUG: Previous view was: {prev_view}")
+        LOGGER.debug("Previous view was %s", prev_view)
         
         # Save current model selection for restoration later
         current_model_id = None
@@ -42,89 +84,93 @@ class DownloadedManager:
                 'view': prev_view
             }
         except Exception:
-            pass
+            LOGGER.debug("Could not save the current selection", exc_info=True)
         
         # Cache search results when switching away
         try:
             if prev_view == 'search' and getattr(main, 'model_cards', None):
                 cached = []
-                for c in main.model_cards[:21]:
+                for c in main.model_cards[:SEARCH_CACHE_SIZE]:
                     try:
                         md = getattr(c, 'model_data', None) or {}
                         cached.append(md)
                     except Exception:
+                        LOGGER.debug("Could not cache a model card", exc_info=True)
                         continue
                 main._search_cache = cached
         except Exception:
-            pass
+            LOGGER.debug("Could not cache search results", exc_info=True)
         
         # Update current view
-        print("DEBUG: Setting current_left_view to 'downloaded'")
+        LOGGER.debug("Setting current_left_view to downloaded")
         try:
             if hasattr(main, 'custom_tags_input'):
                 main._saved_custom_tags = main.custom_tags_input.text()
         except Exception:
-            pass
+            LOGGER.debug("Could not save custom tags", exc_info=True)
         try:
             if hasattr(main, 'enter_downloaded_mode'):
                 main.enter_downloaded_mode()
             else:
                 main.current_left_view = 'downloaded'
         except Exception:
+            LOGGER.exception("Could not enter downloaded mode; setting the view directly")
             main.current_left_view = 'downloaded'
         
         # UI appearance is now centralized by mode controller
-        print("DEBUG: Updating UI appearance for downloaded mode")
+        LOGGER.debug("Updating UI appearance for downloaded mode")
         
         # Load downloaded models first
-        print("DEBUG: Loading downloaded models")
+        LOGGER.debug("Loading downloaded models")
         try:
             # Disable search pagination
-            print("DEBUG: Disabling search pagination")
+            LOGGER.debug("Disabling search pagination")
             try:
                 main.model_has_more = False
                 main.search_cursor = None
                 main.model_page = 0
             except Exception:
-                pass
+                LOGGER.debug("Could not reset search pagination", exc_info=True)
             
-            print("DEBUG: Calling load_downloaded_models_left()")
+            LOGGER.debug("Loading left-panel downloaded models")
             self.load_downloaded_models_left(apply_filters=False)
             main.status_bar.showMessage("Showing downloaded models")
             
             # Update filter options for downloaded explorer (after models are loaded)
-            print("DEBUG: Setting up downloaded filters")
+            LOGGER.debug("Setting up downloaded filters")
             self.setup_downloaded_filters()
             self.filter_downloaded_models()
             
             # Try to restore previous model selection if switching from search
-            print("DEBUG: Attempting to restore previous selection")
+            LOGGER.debug("Restoring previous model selection when available")
             try:
                 saved_selection = getattr(main, '_saved_selection', {})
                 if (saved_selection.get('view') == 'search' and 
                     saved_selection.get('model_id')):
                     # Try to find and select the same model in downloaded results
-                    print(f"DEBUG: Restoring selection for model ID: {saved_selection.get('model_id')}")
+                    LOGGER.debug(
+                        "Restoring selection for model ID %s",
+                        saved_selection.get('model_id'),
+                    )
                     self.restore_downloaded_selection(saved_selection.get('model_id'), saved_selection.get('version_id'))
                 else:
-                    print("DEBUG: No previous selection to restore")
-            except Exception as e:
-                print(f"DEBUG: Error restoring selection: {e}")
-                pass
+                    LOGGER.debug("No previous selection to restore")
+            except Exception:
+                LOGGER.exception("Could not restore the previous model selection")
 
         except Exception as e:
-            print("Error showing downloaded explorer:", e)
+            LOGGER.exception("Error showing downloaded explorer")
             main.status_bar.showMessage(f"Error showing downloaded models: {e}")
     
     def setup_downloaded_filters(self):
         """Configure filter options for downloaded explorer mode."""
-        print("DEBUG: setup_downloaded_filters called")
+        LOGGER.debug("Setting up downloaded explorer filters")
         main = self.main_window
         
         try:
             # Store original filter states if not already stored
             if not hasattr(main, '_original_filters_saved'):
-                print("DEBUG: Saving original filter states")
+                LOGGER.debug("Saving original filter states")
                 main._original_model_type_items = main.model_type_combo.get_items()
                 main._original_model_type_selection = main.model_type_combo.selected_values()
                 main._original_model_type_all = main.model_type_combo.is_all_selected()
@@ -149,20 +195,21 @@ class DownloadedManager:
                 main._original_filters_saved = True
             
             # Temporarily disconnect signals to prevent triggering searches during setup
-            print("DEBUG: Temporarily disconnecting filter signals for setup")
+            LOGGER.debug("Disconnecting filter signals for setup")
             try:
                 main.sort_combo.currentIndexChanged.disconnect()
                 main.period_combo.currentIndexChanged.disconnect()
-            except:
-                pass
+            except (TypeError, RuntimeError):
+                LOGGER.debug("Filter signals were not connected")
 
             # Update model type combo from downloaded model types
-            print("DEBUG: Updating model type combo with downloaded model types")
+            LOGGER.debug("Updating model type combo with downloaded model types")
             model_types = []
             try:
                 if hasattr(main, 'db_manager'):
                     model_types = main.db_manager.get_downloaded_model_types() or []
             except Exception:
+                LOGGER.exception("Could not load downloaded model types")
                 model_types = []
             selected_types = main.model_type_combo.selected_values()
             all_types_selected = main.model_type_combo.is_all_selected()
@@ -173,24 +220,25 @@ class DownloadedManager:
             )
             
             # Hide NSFW checkbox for downloaded explorer
-            print("DEBUG: Hiding NSFW checkbox for downloaded explorer")
+            LOGGER.debug("Hiding NSFW checkbox for downloaded explorer")
             if hasattr(main, 'nsfw_checkbox'):
                 main.nsfw_checkbox.setVisible(False)
-                print("DEBUG: NSFW checkbox hidden successfully")
             
             # Update sort combo for downloaded explorer
-            print("DEBUG: Updating sort combo for downloaded explorer")
+            LOGGER.debug("Updating sort combo for downloaded explorer")
             main.sort_combo.clear()
             main.sort_combo.addItem("Newest", "newest")
+            main.sort_combo.addItem("Oldest", "oldest")
             main.sort_combo.addItem("Title Name", "title")
 
             # Update base model combo from downloaded versions
-            print("DEBUG: Updating base model combo with downloaded base models")
+            LOGGER.debug("Updating base model combo with downloaded base models")
             base_models = []
             try:
                 if hasattr(main, 'db_manager'):
                     base_models = main.db_manager.get_downloaded_base_models() or []
             except Exception:
+                LOGGER.exception("Could not load downloaded base models")
                 base_models = []
             selected_bases = main.base_model_combo.selected_values()
             all_bases_selected = main.base_model_combo.is_all_selected()
@@ -201,11 +249,11 @@ class DownloadedManager:
             )
             
             # Collect available tags from downloaded models
-            print("DEBUG: Collecting available tags from downloaded models")
+            LOGGER.debug("Collecting available tags from downloaded models")
             available_tags = self.get_available_tags(
                 main._left_agg_downloaded.values()
             )
-            print(f"DEBUG: Found {len(available_tags)} available tags")
+            LOGGER.debug("Found %d available tags", len(available_tags))
             selected_tags = main.tag_filter.selected_values()
             all_tags_selected = main.tag_filter.is_all_selected()
             main.tag_filter.set_items(
@@ -217,14 +265,14 @@ class DownloadedManager:
             main.tag_filter.setVisible(True)
             
             # Reconnect signals after setup
-            print("DEBUG: Reconnecting filter signals after setup")
+            LOGGER.debug("Reconnecting filter signals after setup")
             try:
                 main.sort_combo.currentIndexChanged.connect(main.handle_filter_change)
-            except:
-                pass
+            except (TypeError, RuntimeError):
+                LOGGER.debug("Could not reconnect the sort filter signal", exc_info=True)
                 
-        except Exception as e:
-            print(f"Error setting up downloaded filters: {e}")
+        except Exception:
+            LOGGER.exception("Error setting up downloaded filters")
     
     def get_available_tags(self, models=None):
         """Get available main tags from downloaded model data."""
@@ -245,31 +293,31 @@ class DownloadedManager:
             available_tags = sorted(list(main_tags))
             return available_tags
             
-        except Exception as e:
-            print(f"Error getting main tags from downloaded models: {e}")
+        except Exception:
+            LOGGER.exception("Error getting main tags from downloaded models")
             # Fallback to all MainTag enum values if there's an error
             from constants import MainTag
             return [tag.value for tag in MainTag]
     
     def restore_search_filters(self):
         """Restore original filter options when returning to search explorer."""
-        print("DEBUG: restore_search_filters called")
+        LOGGER.debug("Restoring search explorer filters")
         main = self.main_window
         
         try:
             if hasattr(main, '_original_filters_saved'):
-                print("DEBUG: Restoring original filters from saved state")
+                LOGGER.debug("Restoring original filters from saved state")
                 
                 # Temporarily disconnect signals to prevent triggering searches during restore
-                print("DEBUG: Temporarily disconnecting filter signals")
+                LOGGER.debug("Disconnecting filter signals for restore")
                 try:
                     main.sort_combo.currentIndexChanged.disconnect()
                     main.period_combo.currentIndexChanged.disconnect()
-                except:
-                    pass
+                except (TypeError, RuntimeError):
+                    LOGGER.debug("Filter signals were not connected")
 
                 # Restore model type combo
-                print("DEBUG: Restoring model type combo")
+                LOGGER.debug("Restoring model type combo")
                 main.model_type_combo.set_items(
                     "All Models",
                     main._original_model_type_items,
@@ -284,19 +332,18 @@ class DownloadedManager:
                 )
                 
                 # Show NSFW checkbox for search explorer
-                print("DEBUG: Showing NSFW checkbox for search explorer")
+                LOGGER.debug("Showing NSFW checkbox for search explorer")
                 if hasattr(main, 'nsfw_checkbox'):
                     main.nsfw_checkbox.setVisible(True)
-                    print("DEBUG: NSFW checkbox shown successfully")
                 
                 # Restore sort combo
-                print("DEBUG: Restoring sort combo")
+                LOGGER.debug("Restoring sort combo")
                 main.sort_combo.clear()
                 for text, data in main._original_sort_items:
                     main.sort_combo.addItem(text, data)
                 
                 # Restore period combo
-                print("DEBUG: Restoring period combo")
+                LOGGER.debug("Restoring period combo")
                 main.period_combo.clear()
                 for text, data in main._original_period_items:
                     main.period_combo.addItem(text, data)
@@ -305,16 +352,15 @@ class DownloadedManager:
                 main.tag_filter.setVisible(False)
                 
                 # Reconnect signals after restore
-                print("DEBUG: Reconnecting filter signals")
+                LOGGER.debug("Reconnecting filter signals")
                 try:
                     main.sort_combo.currentIndexChanged.connect(main.handle_filter_change)
                     main.period_combo.currentIndexChanged.connect(main.handle_filter_change)
-                except:
-                    pass
+                except (TypeError, RuntimeError):
+                    LOGGER.debug("Could not reconnect filter signals", exc_info=True)
                     
-        except Exception as e:
-            print(f"Error restoring search filters: {e}")
-            print(f"DEBUG: Exception details: {e}")
+        except Exception:
+            LOGGER.exception("Error restoring search filters")
     
     def load_downloaded_models_left(self, apply_filters=True):
         """Load downloaded models into the left-hand model grid."""
@@ -328,15 +374,12 @@ class DownloadedManager:
         
         # Clear existing grid
         try:
-            while main.model_grid_layout.count():
-                child = main.model_grid_layout.takeAt(0)
-                if child and child.widget():
-                    child.widget().setParent(None)
+            self._clear_grid(main.model_grid_layout)
             main.model_cards = []
             
             models = main.db_manager.get_downloaded_models() or []
-        except Exception as e:
-            print("Error fetching downloaded models:", e)
+        except Exception:
+            LOGGER.exception("Error fetching downloaded models")
             models = []
         
         # Aggregate by model to avoid duplicate cards
@@ -353,7 +396,7 @@ class DownloadedManager:
                 if item.get('model_name') and (not model_data.get('name')):
                     model_data['name'] = item.get('model_name')
             except Exception:
-                pass
+                LOGGER.debug("Could not fill missing model metadata", exc_info=True)
             
             model_id = item.get('model_id') or model_data.get('id')
             key = f"m_{model_id}" if model_id is not None else f"db_{item.get('id')}"
@@ -365,14 +408,21 @@ class DownloadedManager:
                     if model_id and 'modelVersions' not in md and hasattr(main, 'db_manager'):
                         md['modelVersions'] = main.db_manager.get_model_versions(model_id)
                 except Exception:
-                    pass
+                    LOGGER.exception("Could not load versions for model %s", model_id)
                 
                 md['_db_id'] = item.get('id')
+                md['_downloaded_at'] = item.get('download_date')
                 md['_downloaded_versions'] = [item.get('version_id')] if item.get('version_id') else []
                 md['_images'] = item.get('images') or []
                 md['main_tag'] = item.get('main_tag')  # Include main_tag from database
                 main._left_agg_downloaded[key] = md
             else:
+                downloaded_at = item.get('download_date')
+                existing_downloaded_at = main._left_agg_downloaded[key].get('_downloaded_at')
+                if downloaded_at and (
+                    not existing_downloaded_at or downloaded_at > existing_downloaded_at
+                ):
+                    main._left_agg_downloaded[key]['_downloaded_at'] = downloaded_at
                 if item.get('version_id'):
                     main._left_agg_downloaded[key]['_downloaded_versions'].append(item.get('version_id'))
                 for im in (item.get('images') or []):
@@ -385,38 +435,34 @@ class DownloadedManager:
         if apply_filters:
             self.filter_downloaded_models()
     
+    @_log_errors()
     def restore_downloaded_selection(self, target_model_id, target_version_id=None):
         """Try to restore model selection in downloaded explorer."""
         main = self.main_window
-        try:
-            if not hasattr(main, 'model_cards') or not main.model_cards:
-                return
-            
-            for card in main.model_cards:
-                card_model_data = getattr(card, 'model_data', {})
-                if (card_model_data.get('id') == target_model_id or 
-                    card_model_data.get('model_id') == target_model_id):
-                    # Found the matching model card, simulate click
-                    if hasattr(card, 'clicked'):
-                        card.clicked.emit()
-                    break
-        except Exception:
-            pass
+        if not hasattr(main, 'model_cards') or not main.model_cards:
+            return
+
+        for card in main.model_cards:
+            card_model_data = getattr(card, 'model_data', {})
+            if (card_model_data.get('id') == target_model_id or
+                card_model_data.get('model_id') == target_model_id):
+                # Found the matching model card, simulate click
+                if hasattr(card, 'clicked'):
+                    card.clicked.emit()
+                break
     
     def load_downloaded_models(self):
         """Load downloaded models into the right panel grid (original functionality)."""
         main = self.main_window
         
         # Clear existing
-        for i in reversed(range(main.downloaded_grid_layout.count())):
-            w = main.downloaded_grid_layout.itemAt(i).widget() if main.downloaded_grid_layout.itemAt(i) else None
-            if w:
-                w.setParent(None)
+        self._clear_grid(main.downloaded_grid_layout)
         
         models = []
         try:
             models = main.db_manager.get_downloaded_models()
         except Exception:
+            LOGGER.exception("Could not fetch downloaded models for the right panel")
             models = []
         
         # Aggregate by model_id
@@ -429,7 +475,7 @@ class DownloadedManager:
                 if item.get('model_name') and (not model_data.get('name')):
                     model_data['name'] = item.get('model_name')
             except Exception:
-                pass
+                LOGGER.debug("Could not fill missing model metadata", exc_info=True)
             
             model_id = item.get('model_id') or model_data.get('id')
             key = f"m_{model_id}" if model_id is not None else f"db_{item.get('id')}"
@@ -440,7 +486,7 @@ class DownloadedManager:
                     if model_id and 'modelVersions' not in md and hasattr(main, 'db_manager'):
                         md['modelVersions'] = main.db_manager.get_model_versions(model_id)
                 except Exception:
-                    pass
+                    LOGGER.exception("Could not load versions for model %s", model_id)
                 
                 md['_db_id'] = item.get('id')
                 md['_downloaded_versions'] = [item.get('version_id')] if item.get('version_id') else []
@@ -479,85 +525,83 @@ class DownloadedManager:
                     if not pix.isNull():
                         card.set_image(pix)
                 except Exception:
-                    pass
+                    LOGGER.exception("Could not load downloaded model thumbnail")
             
-            row = i // 4
-            col = i % 4
+            row = i // GRID_COLUMNS
+            col = i % GRID_COLUMNS
             main.downloaded_grid_layout.addWidget(card, row, col)
     
+    @_log_errors()
     def show_downloaded_model_details(self, model_data):
         """Show downloaded model details in details panel."""
         main = self.main_window
-        
+
+        # Mark that we're routing through downloaded-explorer
         try:
-            # Mark that we're routing through downloaded-explorer
-            try:
-                main._incoming_show_from_downloaded = True
-            except Exception:
-                pass
-            
-            # Suppress initial API image loading
-            try:
-                main._suppress_details_initial_load = True
-            except Exception:
-                pass
-            
-            main.current_version = None
-            main.show_model_details(model_data)
-
-            downloaded_versions = {
-                str(version_id)
-                for version_id in (model_data.get('_downloaded_versions') or [])
-                if version_id
-            }
-            selected_row = -1
-            for index in range(main.version_list.count()):
-                item = main.version_list.item(index)
-                version = item.data(Qt.UserRole) or {}
-                version_id = version.get('id') or version.get('version_id')
-                if str(version_id) in downloaded_versions:
-                    selected_row = index
-                    break
-            if selected_row < 0 and main.version_list.count():
-                selected_row = 0
-            if selected_row >= 0:
-                main.version_list.setCurrentRow(selected_row)
-            
-            try:
-                main._suppress_details_initial_load = False
-                main._incoming_show_from_downloaded = False
-            except Exception:
-                pass
-            
-            # Disable download button (already downloaded)
-            main.download_btn.setEnabled(False)
-            main.download_btn.setVisible(False)
-
-            try:
-                if hasattr(main, 'show_in_folder_btn'):
-                    main.show_in_folder_btn.setVisible(True)
-                    try:
-                        main._update_show_in_folder_state()
-                    except Exception:
-                        main.show_in_folder_btn.setEnabled(False)
-            except Exception:
-                pass
-
-            try:
-                if hasattr(main, 'downloaded_filename_group'):
-                    main.downloaded_filename_group.setVisible(False)
-            except Exception:
-                pass
-
-            try:
-                if hasattr(main, 'show_in_folder_btn'):
-                    main.show_in_folder_btn.setVisible(True)
-                    main.show_in_folder_btn.setEnabled(False)
-            except Exception:
-                pass
-            
+            main._incoming_show_from_downloaded = True
         except Exception:
-            pass
+            LOGGER.debug("Could not set the downloaded detail routing flag", exc_info=True)
+
+        # Suppress initial API image loading
+        try:
+            main._suppress_details_initial_load = True
+        except Exception:
+            LOGGER.debug("Could not suppress the initial details image load", exc_info=True)
+
+        main.current_version = None
+        main.show_model_details(model_data)
+
+        downloaded_versions = {
+            str(version_id)
+            for version_id in (model_data.get('_downloaded_versions') or [])
+            if version_id
+        }
+        selected_row = -1
+        for index in range(main.version_list.count()):
+            item = main.version_list.item(index)
+            version = item.data(Qt.UserRole) or {}
+            version_id = version.get('id') or version.get('version_id')
+            if str(version_id) in downloaded_versions:
+                selected_row = index
+                break
+        if selected_row < 0 and main.version_list.count():
+            selected_row = 0
+        if selected_row >= 0:
+            main.version_list.setCurrentRow(selected_row)
+
+        try:
+            main._suppress_details_initial_load = False
+            main._incoming_show_from_downloaded = False
+        except Exception:
+            LOGGER.debug("Could not reset downloaded detail routing flags", exc_info=True)
+
+        # Disable download button (already downloaded)
+        main.download_btn.setEnabled(False)
+        main.download_btn.setVisible(False)
+
+        try:
+            if hasattr(main, 'show_in_folder_btn'):
+                main.show_in_folder_btn.setVisible(True)
+                try:
+                    main._update_show_in_folder_state()
+                except Exception:
+                    LOGGER.exception("Could not update the show-in-folder button state")
+                    main.show_in_folder_btn.setEnabled(False)
+        except Exception:
+            LOGGER.debug("Could not configure the show-in-folder button", exc_info=True)
+
+        try:
+            if hasattr(main, 'downloaded_filename_group'):
+                main.downloaded_filename_group.setVisible(False)
+        except Exception:
+            LOGGER.debug("Could not hide the downloaded filename group", exc_info=True)
+
+        try:
+            if hasattr(main, 'show_in_folder_btn'):
+                main.show_in_folder_btn.setVisible(True)
+                main.show_in_folder_btn.setEnabled(False)
+        except Exception:
+            LOGGER.debug("Could not disable the show-in-folder button", exc_info=True)
 
     def filter_downloaded_models(self):
         """Filter downloaded models by search text and filters, with progressive rendering."""
@@ -568,7 +612,7 @@ class DownloadedManager:
         try:
             main.progressive_render_timer.stop()
         except Exception:
-            pass
+            LOGGER.debug("Could not stop progressive rendering before filtering", exc_info=True)
 
         main.lazy_downloaded_rendering = False
         main.filtered_models_queue = []
@@ -590,14 +634,11 @@ class DownloadedManager:
         )
 
         try:
-            while main.model_grid_layout.count():
-                child = main.model_grid_layout.takeAt(0)
-                if child and child.widget():
-                    child.widget().setParent(None)
+            self._clear_grid(main.model_grid_layout)
             main.model_cards = []
             main.scroll_area.verticalScrollBar().setValue(0)
         except Exception:
-            pass
+            LOGGER.exception("Could not clear the downloaded model grid")
 
         filtered_models = []
         for k, md in main._left_agg_downloaded.items():
@@ -621,7 +662,7 @@ class DownloadedManager:
         filtered_models = self.filter_utils.sort_downloaded_models(filtered_models, selected_sort)
 
         main.filtered_models_queue = filtered_models
-        main.render_batch_size = 6
+        main.render_batch_size = RENDER_BATCH_SIZE
         main.rendered_count = 0
 
         total_count = len(main._left_agg_downloaded)
@@ -654,65 +695,66 @@ class DownloadedManager:
             main.status_bar.showMessage(f"Loading {total_count} downloaded models...")
 
         if filtered_models:
-            if len(filtered_models) <= 12:
+            if len(filtered_models) <= IMMEDIATE_RENDER_THRESHOLD:
                 main.lazy_downloaded_rendering = False
                 main.filtered_models_queue = []
                 self.render_all_immediately(filtered_models)
             else:
-                main.progressive_render_timer.start(16)
+                main.progressive_render_timer.start(RENDER_TIMER_INTERVAL_MS)
         else:
             if filter_parts:
                 main.status_bar.showMessage("No downloaded models match the selected filters")
             else:
                 main.status_bar.showMessage("No downloaded models found")
 
+    @_log_errors()
     def load_more_downloaded_models_if_needed(self, value=None):
         """Resume lazy card rendering when the downloaded grid is near its bottom."""
         main = self.main_window
-        try:
-            if (
-                getattr(main, 'current_left_view', 'search') != 'downloaded'
-                or not getattr(main, 'lazy_downloaded_rendering', False)
-                or not getattr(main, 'filtered_models_queue', None)
-                or main.progressive_render_timer.isActive()
-            ):
-                return
+        if (
+            getattr(main, 'current_left_view', 'search') != 'downloaded'
+            or not getattr(main, 'lazy_downloaded_rendering', False)
+            or not getattr(main, 'filtered_models_queue', None)
+            or main.progressive_render_timer.isActive()
+        ):
+            return
 
-            scrollbar = main.scroll_area.verticalScrollBar()
-            if scrollbar.maximum() > 0 and scrollbar.value() < scrollbar.maximum() - 100:
-                return
+        scrollbar = main.scroll_area.verticalScrollBar()
+        if (
+            scrollbar.maximum() > 0
+            and scrollbar.value()
+            < scrollbar.maximum() - SCROLL_BOTTOM_THRESHOLD
+        ):
+            return
 
-            remaining = len(main.filtered_models_queue)
-            main.lazy_render_target = main.rendered_count + min(
-                LAZY_RENDER_BATCH_SIZE, remaining
-            )
-            main.progressive_render_timer.start(16)
-        except Exception as e:
-            print(f"Error loading more downloaded models: {e}")
+        remaining = len(main.filtered_models_queue)
+        main.lazy_render_target = main.rendered_count + min(
+            LAZY_RENDER_BATCH_SIZE, remaining
+        )
+        main.progressive_render_timer.start(RENDER_TIMER_INTERVAL_MS)
 
+    @_log_errors(True)
     def _matches_downloaded_base_model(self, model_data, filter_base):
-        try:
-            if not filter_base:
-                return True
-
-            downloaded_versions = model_data.get('_downloaded_versions') or []
-            versions = model_data.get('modelVersions') or model_data.get('versions') or []
-
-            if downloaded_versions and versions:
-                for v in versions:
-                    if not isinstance(v, dict):
-                        continue
-                    vid = v.get('id') or v.get('version_id')
-                    if vid in downloaded_versions:
-                        base_model = v.get('baseModel') or v.get('base_model')
-                        if base_model and self.filter_utils.matches_base_model(str(base_model), filter_base):
-                            return True
-
-            base_model = self.filter_utils.get_base_model(model_data)
-            return self.filter_utils.matches_base_model(base_model, filter_base)
-        except Exception:
+        if not filter_base:
             return True
 
+        downloaded_versions = model_data.get('_downloaded_versions') or []
+        versions = model_data.get('modelVersions') or model_data.get('versions') or []
+
+        if downloaded_versions and versions:
+            for version in versions:
+                if not isinstance(version, dict):
+                    continue
+                version_id = version.get('id') or version.get('version_id')
+                if version_id in downloaded_versions:
+                    base_model = version.get('baseModel') or version.get('base_model')
+                    if base_model and self.filter_utils.matches_base_model(
+                        str(base_model), filter_base
+                    ):
+                        return True
+
+        base_model = self.filter_utils.get_base_model(model_data)
+        return self.filter_utils.matches_base_model(base_model, filter_base)
     def _matches_selected_model_type(self, model_data, selected_types):
         if selected_types is None:
             return True
@@ -742,6 +784,7 @@ class DownloadedManager:
             if hasattr(main, 'db_manager'):
                 missing_map = main.db_manager.get_missing_status_map() or {}
         except Exception:
+            LOGGER.exception("Could not load missing-file status for downloaded models")
             missing_map = {}
 
         for k, md in models_list:
@@ -750,18 +793,9 @@ class DownloadedManager:
         try:
             main.relayout_model_cards()
         except Exception:
-            pass
+            LOGGER.exception("Could not relayout downloaded model cards")
 
-        query = main.search_input.text().strip()
-        total_count = len(main._left_agg_downloaded) if hasattr(main, '_left_agg_downloaded') else 0
-        filtered_count = len(models_list)
-
-        if query:
-            main.status_bar.showMessage(
-                f"Showing {filtered_count} of {total_count} downloaded models (filtered)"
-            )
-        else:
-            main.status_bar.showMessage(f"Showing {total_count} downloaded models")
+        self._show_summary_status(len(models_list))
 
     def render_next_batch(self):
         """Render the next batch of filtered models progressively."""
@@ -777,7 +811,7 @@ class DownloadedManager:
                 if hasattr(main, 'db_manager'):
                     missing_map = main.db_manager.get_missing_status_map() or {}
             except Exception:
-                pass
+                LOGGER.exception("Could not load missing-file status for downloaded models")
 
             batch_count = 0
             first_new_card = len(main.model_cards)
@@ -796,7 +830,9 @@ class DownloadedManager:
 
             for index in range(first_new_card, len(main.model_cards)):
                 card = main.model_cards[index]
-                main.model_grid_layout.addWidget(card, index // 4, index % 4)
+                main.model_grid_layout.addWidget(
+                    card, index // GRID_COLUMNS, index % GRID_COLUMNS
+                )
 
             total_to_render = main.rendered_count + len(main.filtered_models_queue)
             main.status_bar.showMessage(
@@ -817,59 +853,50 @@ class DownloadedManager:
                 )
                 self.load_more_downloaded_models_if_needed()
 
-        except Exception as e:
+        except Exception:
             main.progressive_render_timer.stop()
-            print(f"Error in progressive rendering: {e}")
+            LOGGER.exception("Error in progressive rendering")
 
+    @_log_errors()
     def create_and_add_card(self, model_data, missing_map):
         """Create and add a single model card."""
         main = self.main_window
-        try:
-            card = ModelCard(model_data)
-            card.clicked.connect(main.show_downloaded_model_details)
+        card = ModelCard(model_data)
+        card.clicked.connect(main.show_downloaded_model_details)
 
-            imgs = model_data.get('_images') or []
-            if imgs:
-                try:
-                    pix = QPixmap(imgs[0])
-                    if not pix.isNull():
-                        card.set_image(pix)
-                except Exception:
-                    pass
-
+        imgs = model_data.get('_images') or []
+        if imgs:
             try:
-                mid = model_data.get('id') or model_data.get('model_id') or model_data.get('_db_id')
-                if mid in missing_map:
-                    card.setStyleSheet(
-                        card.styleSheet() + '\nModelCard { background-color: #664; border: 2px solid #ffeb3b; }'
-                    )
+                pix = QPixmap(imgs[0])
+                if not pix.isNull():
+                    card.set_image(pix)
             except Exception:
-                pass
+                LOGGER.exception("Could not load downloaded model thumbnail")
 
-            main.model_cards.append(card)
-        except Exception as e:
-            print(f"Error creating card: {e}")
+        try:
+            model_id = (
+                model_data.get('id')
+                or model_data.get('model_id')
+                or model_data.get('_db_id')
+            )
+            if model_id in missing_map:
+                card.setStyleSheet(
+                    card.styleSheet()
+                    + '\nModelCard { background-color: #664; border: 2px solid #ffeb3b; }'
+                )
+        except Exception:
+            LOGGER.exception("Could not apply the missing-file highlight")
 
+        main.model_cards.append(card)
+
+    @_log_errors()
     def finish_progressive_rendering(self):
         """Complete the progressive rendering process."""
         main = self.main_window
-        try:
-            main.relayout_model_cards()
+        main.relayout_model_cards()
+        self._show_summary_status(len(main.model_cards))
 
-            query = main.search_input.text().strip()
-            total_count = len(main._left_agg_downloaded) if hasattr(main, '_left_agg_downloaded') else 0
-            filtered_count = len(main.model_cards)
-
-            if query:
-                main.status_bar.showMessage(
-                    f"Showing {filtered_count} of {total_count} downloaded models (filtered)"
-                )
-            else:
-                main.status_bar.showMessage(f"Showing {total_count} downloaded models")
-
-            if hasattr(main, 'filtered_models_queue'):
-                del main.filtered_models_queue
-            main.rendered_count = 0
-            main.lazy_downloaded_rendering = False
-        except Exception as e:
-            print(f"Error finishing progressive rendering: {e}")
+        if hasattr(main, 'filtered_models_queue'):
+            del main.filtered_models_queue
+        main.rendered_count = 0
+        main.lazy_downloaded_rendering = False
