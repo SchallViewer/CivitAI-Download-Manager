@@ -230,3 +230,6 @@ marimo/_lsp/
 __marimo__/
 /test*.py
 images/
+!civitai-manager/icons/*.png
+
+!civitai-manager/testing_scripts/test*.py
