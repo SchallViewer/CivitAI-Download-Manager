@@ -1,6 +1,8 @@
 """Recovery transaction and orchestration methods."""
 import os
 
+from database import DatabaseManager
+
 """RecoveryRunMixin methods for model recovery."""
 
 class RecoveryRunMixin:
@@ -32,6 +34,33 @@ class RecoveryRunMixin:
         """Cancel the recovery process"""
         self.is_cancelled = True
     def run(self):
+        """Run recovery with a worker-owned database connection."""
+        shared_db_manager = self.db_manager
+        recovery_db_manager = None
+        try:
+            if shared_db_manager is not None:
+                db_path = getattr(shared_db_manager, "db_path", None)
+                if not db_path:
+                    raise RuntimeError("Database manager does not expose its database path")
+                recovery_db_manager = DatabaseManager(db_path)
+                self.db_manager = recovery_db_manager
+            self._run_recovery()
+        except Exception as e:
+            self.recovery_finished.emit({
+                'success': False,
+                'error': f'Recovery failed: {str(e)}'
+            })
+        finally:
+            if recovery_db_manager is not None:
+                try:
+                    recovery_db_manager.rollback_transaction()
+                finally:
+                    try:
+                        recovery_db_manager.conn.close()
+                    finally:
+                        self.db_manager = shared_db_manager
+
+    def _run_recovery(self):
         """Main recovery process"""
         try:
             # Begin transaction for rollback capability

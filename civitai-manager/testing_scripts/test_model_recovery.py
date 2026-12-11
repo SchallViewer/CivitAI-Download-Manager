@@ -1,4 +1,5 @@
 import os
+import sqlite3
 import tempfile
 import unittest
 from io import BytesIO
@@ -244,6 +245,38 @@ class RecoveryImageTests(unittest.TestCase):
                 html_file = worker.export_html_visualizer({})
 
             self.assertTrue(os.path.isfile(html_file))
+
+    def test_run_uses_private_connection_and_closes_it_on_early_exits(self):
+        with tempfile.TemporaryDirectory() as working_dir:
+            database = DatabaseManager(os.path.join(working_dir, "test.db"))
+            try:
+                for api_accessible in (False, True):
+                    with self.subTest(api_accessible=api_accessible):
+                        worker = RecoveryWorker([], database, "")
+                        worker_connections = []
+
+                        def check_api_status():
+                            worker_connections.append(worker.db_manager)
+                            return api_accessible
+
+                        worker.check_api_status = check_api_status
+                        worker.find_model_files = Mock(return_value=[])
+                        results = []
+                        worker.recovery_finished.connect(results.append)
+
+                        worker.run()
+
+                        self.assertEqual(len(worker_connections), 1)
+                        recovery_database = worker_connections[0]
+                        self.assertIsNot(recovery_database, database)
+                        self.assertEqual(recovery_database.db_path, database.db_path)
+                        self.assertIs(worker.db_manager, database)
+                        self.assertEqual(database.conn.execute("SELECT 1").fetchone(), (1,))
+                        with self.assertRaises(sqlite3.ProgrammingError):
+                            recovery_database.conn.execute("SELECT 1")
+                        self.assertEqual(results[0]["success"], api_accessible)
+            finally:
+                database.conn.close()
 
 
 class RecoveryResultsDialogTests(unittest.TestCase):
