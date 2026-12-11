@@ -224,6 +224,11 @@ graphify-out/
 *.lnk
 backup*/
 dbmap.sqlite
+.windsurf/
+.clinerules/
+.cursor/
+AGENTS.md
+
 # Marimo
 marimo/_static/
 marimo/_lsp/
