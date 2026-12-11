@@ -98,6 +98,19 @@ class ImageManagerDeleteRaceTests(unittest.TestCase):
             stylesheet = frame.styleSheet()
             self.assertEqual(stylesheet.count("{"), stylesheet.count("}"))
 
+    def test_dialog_and_image_preview_use_app_colors(self):
+        scroll = self.dialog.findChild(image_manager_dialog.QScrollArea)
+        self.assertIn(
+            image_manager_dialog.BACKGROUND_COLOR.name(),
+            scroll.viewport().styleSheet(),
+        )
+        self.assertIn(
+            image_manager_dialog.BACKGROUND_COLOR.name(),
+            scroll.widget().styleSheet(),
+        )
+        preview = next(iter(self.dialog._frames.values())).layout().itemAt(0).widget()
+        self.assertIn("#222", preview.styleSheet())
+
     def test_deleting_duplicate_ignores_late_preview_result_for_deleted_label(self):
         old_worker = ControlledImageLoader.instances[0]
         old_label = self.dialog._preview_targets[old_worker.request_id]
