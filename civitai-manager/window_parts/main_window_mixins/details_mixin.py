@@ -1090,22 +1090,3 @@ class DetailsMixin:
         exists = bool(file_path and os.path.exists(file_path))
         self.show_in_folder_btn.setVisible(True)
         self.show_in_folder_btn.setEnabled(exists)
-
-    # def show_model_in_folder(self):
-    #     file_path = self._get_downloaded_file_path_for_current()
-    #     if not file_path:
-    #         return
-
-    #     try:
-    #         if os.name == 'nt':
-    #             if os.path.isdir(file_path):
-    #                 subprocess.Popen(['explorer', file_path])
-    #             else:
-    #                 subprocess.Popen(['explorer', '/select,', os.path.normpath(file_path)])
-    #         else:
-    #             target = file_path
-    #             if not os.path.isdir(target):
-    #                 target = os.path.dirname(target)
-    #             QDesktopServices.openUrl(QUrl.fromLocalFile(target))
-    #     except Exception as e:
-    #         self._log_exception('details:show_model_in_folder', e)
