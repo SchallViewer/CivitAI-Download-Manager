@@ -5,7 +5,7 @@ from typing import Dict, List, Any
 from PyQt5.QtWidgets import QMessageBox, QDialog
 from PyQt5.QtCore import QTimer, Qt
 from download_manager import DownloadTask
-from ui_helpers import FileSelectionDialog
+from ui_helpers import FileSelectionDialog, is_pickle_tensor_file
 from window_parts.model_utils import ModelDataUtils
 
 
@@ -109,6 +109,14 @@ class DownloadHandler:
         if not files_list:
             QMessageBox.warning(main, "Download Error", "No files available for this version")
             return
+        if all(is_pickle_tensor_file(f) for f in files_list):
+            QMessageBox.warning(
+                main,
+                "Unsafe File Type",
+                "This version only provides PickleTensor files (.pt/.pth), which are blocked due to security risks.\n"
+                "Use 'Open on Civitai' to download at your own risk."
+            )
+            return
         
         if len(files_list) == 1:
             if safetensors:
@@ -129,7 +137,11 @@ class DownloadHandler:
             else:
                 return
             
-            # Prefer safetensors over pickle files
+            selected_files = [
+                f for f in selected_files if not is_pickle_tensor_file(f)
+            ]
+
+            # Prefer safetensors over other file formats.
             if any((f.get('name') or '').lower().endswith('.safetensors') for f in selected_files):
                 selected_files = [f for f in selected_files if (f.get('name') or '').lower().endswith('.safetensors')]
             
@@ -201,7 +213,8 @@ class DownloadHandler:
                 parts.append(self.utils.sanitize_filename(tag_alias))
             for ct in custom_tags:
                 parts.append(self.utils.sanitize_filename(ct))
-            fname = " - ".join(parts) + ".safetensors"
+            extension = os.path.splitext(os.path.basename(f.get('name') or ''))[1]
+            fname = " - ".join(parts) + extension
 
             save_path = os.path.join(download_dir, fname)
 
