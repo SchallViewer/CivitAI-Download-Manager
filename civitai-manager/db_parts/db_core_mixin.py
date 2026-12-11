@@ -17,7 +17,8 @@ class DatabaseCoreMixin:
             self.conn.execute('PRAGMA busy_timeout=5000;')
         except Exception:
             pass
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
+        self._transaction_owner = None
         self.create_tables()
 
     def create_tables(self):
