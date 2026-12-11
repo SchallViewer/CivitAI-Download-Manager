@@ -48,7 +48,13 @@ class ImageManagerDialog(QDialog):
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.NoFrame)
+        scroll.viewport().setStyleSheet(
+            f"background-color: {BACKGROUND_COLOR.name()};"
+        )
         container = QWidget()
+        container.setStyleSheet(
+            f"background-color: {BACKGROUND_COLOR.name()};"
+        )
         self.grid = QGridLayout(container)
         self.grid.setContentsMargins(8, 8, 8, 8)
         self.grid.setSpacing(12)
@@ -145,7 +151,7 @@ class ImageManagerDialog(QDialog):
         preview = QLabel()
         preview.setFixedSize(150, 112)
         preview.setAlignment(Qt.AlignCenter)
-        preview.setStyleSheet("border: 0;")
+        preview.setStyleSheet("background-color: #222; border: 0;")
         self._load_preview(image, preview)
         layout.addWidget(preview, alignment=Qt.AlignCenter)
 
