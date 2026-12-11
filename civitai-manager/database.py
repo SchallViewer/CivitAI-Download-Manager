@@ -1,3 +1,5 @@
+from functools import wraps
+
 from db_parts import (
     DatabaseCoreMixin,
     DatabaseDownloadsMixin,
@@ -8,6 +10,25 @@ from db_parts import (
 )
 
 
+def _serialize(method):
+    @wraps(method)
+    def wrapper(self, *args, **kwargs):
+        with self._lock:
+            return method(self, *args, **kwargs)
+
+    return wrapper
+
+
+def _serialize_public_methods(cls):
+    for name in dir(cls):
+        if not name.startswith("_"):
+            method = getattr(cls, name)
+            if callable(method):
+                setattr(cls, name, _serialize(method))
+    return cls
+
+
+@_serialize_public_methods
 class DatabaseManager(
     DatabaseCoreMixin,
     DatabaseDownloadsMixin,

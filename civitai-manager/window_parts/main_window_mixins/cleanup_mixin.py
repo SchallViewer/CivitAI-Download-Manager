@@ -8,6 +8,9 @@ class CleanupMixin:
             if hasattr(self, 'download_filter_timer'):
                 print("DEBUG: Stopping download_filter_timer")
                 self.download_filter_timer.stop()
+            if hasattr(self, 'search_filter_timer'):
+                print("DEBUG: Stopping search_filter_timer")
+                self.search_filter_timer.stop()
             if hasattr(self, 'progressive_render_timer'):
                 print("DEBUG: Stopping progressive_render_timer")
                 self.progressive_render_timer.stop()

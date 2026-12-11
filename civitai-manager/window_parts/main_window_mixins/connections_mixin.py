@@ -16,6 +16,10 @@ class ConnectionsMixin:
         self.download_filter_timer.setSingleShot(True)
         self.download_filter_timer.timeout.connect(self.downloaded_manager.filter_downloaded_models)
 
+        self.search_filter_timer = QTimer()
+        self.search_filter_timer.setSingleShot(True)
+        self.search_filter_timer.timeout.connect(self.search_models)
+
         self.progressive_render_timer = QTimer()
         self.progressive_render_timer.timeout.connect(self.downloaded_manager.render_next_batch)
 
@@ -25,6 +29,6 @@ class ConnectionsMixin:
         self.sort_combo.currentIndexChanged.connect(self.handle_filter_change)
         self.period_combo.currentIndexChanged.connect(self.handle_filter_change)
         try:
-            self.nsfw_checkbox.stateChanged.connect(self.search_models)
+            self.nsfw_checkbox.stateChanged.connect(self.handle_filter_change)
         except Exception:
             pass

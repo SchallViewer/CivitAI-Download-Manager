@@ -9,6 +9,7 @@ class DatabaseCoreMixin:
             script_dir = os.path.dirname(os.path.abspath(__file__))
             db_path = os.path.join(script_dir, "..", "civitai_manager.db")
             db_path = os.path.normpath(db_path)
+        self.db_path = db_path
         self.conn = sqlite3.connect(db_path, check_same_thread=False)
         try:
             self.conn.execute('PRAGMA journal_mode=WAL;')
@@ -17,7 +18,8 @@ class DatabaseCoreMixin:
             self.conn.execute('PRAGMA busy_timeout=5000;')
         except Exception:
             pass
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
+        self._transaction_owner = None
         self.create_tables()
 
     def create_tables(self):

@@ -3,11 +3,10 @@
 Complete Data Wipe Script for CivitAI Download Manager
 
 This script performs a complete reset of the application by:
-1. Clearing all database tables and data
-2. Removing Windows registry entries
-3. Deleting configuration files
-4. Removing all downloaded images
-5. Clearing log files and history
+1. Deleting configuration, history, and log files, and the stored API key
+2. Clearing all database tables and data
+3. Removing all downloaded images
+4. Clearing Python cache files
 
 IMPORTANT: This will NOT delete downloaded model files (.safetensors, .ckpt, etc.)
 Only metadata, configurations, and preview images will be removed.
@@ -19,16 +18,17 @@ import os
 import sys
 import sqlite3
 import shutil
-import winreg
-import json
 from pathlib import Path
+
+from credential_store import WindowsCredentialStore
+
 
 class CompleteWiper:
     def __init__(self):
         self.script_dir = Path(__file__).parent
         self.civitai_dir = self.script_dir / "civitai-manager"
         self.images_dir = self.script_dir / "images"
-        self.config_file = self.script_dir / "config.json"
+        self.config_file = self.script_dir.parent / "config.json"
         self.history_file = self.script_dir / "history-bk.json"
         self.log_file = self.script_dir / "refresh_logs.log"
         
@@ -42,9 +42,6 @@ class CompleteWiper:
             self.civitai_dir / "civitai_manager.db-wal"
         ]
         
-        # Registry path for QSettings
-        self.registry_path = r"HKEY_CURRENT_USER\Software\CivitaiManager\DownloadManager"
-        
     def confirm_wipe(self):
         """Ask user for confirmation before proceeding."""
         print("=" * 60)
@@ -53,7 +50,7 @@ class CompleteWiper:
         print("\nThis will permanently delete:")
         print("✗ All database records and metadata")
         print("✗ All configuration settings")
-        print("✗ All Windows registry entries")
+        print("✗ The stored API key in Windows Credential Manager")
         print("✗ All downloaded preview images")
         print("✗ All download history and logs")
         print("\nThis will NOT delete:")
@@ -69,7 +66,7 @@ class CompleteWiper:
     
     def clear_databases(self):
         """Remove all database files."""
-        print("\n[1/6] Clearing databases...")
+        print("\n[2/5] Clearing databases...")
         
         for db_file in self.db_files:
             try:
@@ -88,35 +85,11 @@ class CompleteWiper:
             except Exception as e:
                 print(f"  ✗ Error deleting {db_file.name}: {e}")
     
-    def clear_registry(self):
-        """Remove Windows registry entries for the application."""
-        print("\n[2/6] Clearing Windows registry...")
-        
-        try:
-            # Try to delete the entire CivitaiManager key
-            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software") as software_key:
-                try:
-                    winreg.DeleteKeyEx(software_key, r"CivitaiManager\DownloadManager")
-                    print("  ✓ Deleted: DownloadManager registry key")
-                except FileNotFoundError:
-                    print("  - Registry key not found (already clean)")
-                except Exception as e:
-                    print(f"  ✗ Error deleting DownloadManager key: {e}")
-                
-                try:
-                    winreg.DeleteKey(software_key, "CivitaiManager")
-                    print("  ✓ Deleted: CivitaiManager parent key")
-                except FileNotFoundError:
-                    print("  - Parent registry key not found")
-                except Exception as e:
-                    print(f"  - Parent key may have subkeys: {e}")
-                    
-        except Exception as e:
-            print(f"  ✗ Error accessing registry: {e}")
-    
     def clear_config_files(self):
         """Remove configuration and history files."""
-        print("\n[3/6] Clearing configuration files...")
+        print("\n[1/5] Clearing configuration files and API key...")
+        WindowsCredentialStore.delete_api_key()
+        print("  ✓ Cleared stored API key from Windows Credential Manager")
         
         config_files = [self.config_file, self.history_file, self.log_file]
         
@@ -132,7 +105,7 @@ class CompleteWiper:
     
     def clear_images(self):
         """Remove all downloaded preview images while preserving model files."""
-        print("\n[4/6] Clearing preview images...")
+        print("\n[3/5] Clearing preview images...")
         
         if not self.images_dir.exists():
             print("  - Images directory not found")
@@ -180,7 +153,7 @@ class CompleteWiper:
     
     def clear_cache_files(self):
         """Remove Python cache files."""
-        print("\n[5/6] Clearing cache files...")
+        print("\n[4/5] Clearing cache files...")
         
         cache_dirs = [
             self.script_dir / "__pycache__",
@@ -206,7 +179,7 @@ class CompleteWiper:
     
     def reset_complete(self):
         """Display completion message."""
-        print("\n[6/6] Reset complete!")
+        print("\n[5/5] Reset complete!")
         print("\n" + "=" * 60)
         print("✓ COMPLETE DATA WIPE FINISHED")
         print("=" * 60)
@@ -227,9 +200,8 @@ class CompleteWiper:
         print("\nStarting complete data wipe...")
         
         try:
-            self.clear_databases()
-            self.clear_registry()
             self.clear_config_files()
+            self.clear_databases()
             self.clear_images()
             self.clear_cache_files()
             self.reset_complete()

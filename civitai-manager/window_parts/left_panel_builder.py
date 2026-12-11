@@ -2,7 +2,14 @@
 from PyQt5.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit, QComboBox, QScrollArea, QGridLayout, QCheckBox, QPushButton
 from PyQt5.QtGui import QFont
 from PyQt5.QtCore import Qt
-from constants import PRIMARY_COLOR, BACKGROUND_COLOR, CARD_BACKGROUND, TEXT_COLOR, SECONDARY_TEXT
+from constants import (
+    BASE_MODEL_FILTER_OPTIONS,
+    PRIMARY_COLOR,
+    BACKGROUND_COLOR,
+    CARD_BACKGROUND,
+    TEXT_COLOR,
+    SECONDARY_TEXT,
+)
 from ui_components import CheckableTreeFilter
 
 
@@ -82,13 +89,9 @@ class LeftPanelBuilder:
         ])
 
         host.base_model_combo = CheckableTreeFilter("Base")
-        host.base_model_combo.set_items("All Base Models", [
-            ("SD 1.5", "SD 1.5"),
-            ("Illustrious", "Illustrious"),
-            ("SDXL", "SDXL 1.0"),
-            ("Pony", "Pony"),
-            ("NoobAI (NAI)", "NoobAI"),
-        ])
+        host.base_model_combo.set_items(
+            "All Base Models", BASE_MODEL_FILTER_OPTIONS
+        )
 
         host.tag_filter = CheckableTreeFilter("Tag")
         host.tag_filter.set_items("All Tags", [])

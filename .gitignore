@@ -224,10 +224,17 @@ graphify-out/
 *.lnk
 backup*/
 dbmap.sqlite
-test*.py
+.windsurf/
+.clinerules/
+.cursor/
+AGENTS.md
+!test_response_querybyhash.json
 # Marimo
 marimo/_static/
 marimo/_lsp/
 __marimo__/
 /test*.py
 images/
+!civitai-manager/icons/*.png
+
+!civitai-manager/testing_scripts/test*.py

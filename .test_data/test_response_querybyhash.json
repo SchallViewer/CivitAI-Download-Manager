@@ -1,0 +1,488 @@
+{
+  "id": 1990680,
+  "modelId": 1758942,
+  "name": "v1.0",
+  "createdAt": "2025-07-09T07:24:22.707Z",
+  "updatedAt": "2025-07-09T07:26:59.560Z",
+  "status": "Published",
+  "publishedAt": "2025-07-09T07:27:00.233Z",
+  "trainedWords": [
+    "oguri_cap_nekoforge, 1girl, blue eyes, grey hair, multicolored hair, two-tone hair, ahoge, horse ears, horse tail, grey tail, ear ornament, v-shaped eyebrows, breasts, oguri cap (umamusume)",
+    "tracen school uniform, sailor collar, sailor shirt, purple shirt, white skirt, pleated skirt, frilled skirt, purple bowtie, white thighhighs, zettai ryouiki, brown footwear, summer uniform, puffy short sleeves, horseshoe ornament",
+    "white jacket, white shirt, blue skirt, pleated skirt, black pantyhose, fur-trimmed boots, white footwear, red neckerchief, sailor collar, fur trim, grey belt",
+    "white jacket, cropped jacket, red shorts, short shorts, purple thighhighs, garter straps, white footwear, boots, purple choker, pendant choker, midriff"
+  ],
+  "trainingStatus": null,
+  "trainingDetails": null,
+  "baseModel": "Illustrious",
+  "baseModelType": "Standard",
+  "earlyAccessEndsAt": null,
+  "earlyAccessConfig": null,
+  "description": null,
+  "uploadType": "Created",
+  "usageControl": "Download",
+  "air": "urn:air:sdxl:lora:civitai:1758942@1990680",
+  "stats": {
+    "downloadCount": 474,
+    "ratingCount": 0,
+    "rating": 0,
+    "thumbsUpCount": 69
+  },
+  "model": {
+    "name": "Oguri Cap (3 outfits) ~ Umamusume: Pretty Derby | Illustrious",
+    "type": "LORA",
+    "nsfw": false,
+    "poi": false
+  },
+  "files": [
+    {
+      "id": 1887859,
+      "sizeKB": 41861.54296875,
+      "name": "oguri-cap-nekoforge.safetensors",
+      "type": "Model",
+      "pickleScanResult": "Success",
+      "pickleScanMessage": "No Pickle imports",
+      "virusScanResult": "Success",
+      "virusScanMessage": null,
+      "scannedAt": "2025-07-09T07:25:44.605Z",
+      "metadata": {
+        "format": "SafeTensor",
+        "size": null,
+        "fp": null
+      },
+      "hashes": {
+        "AutoV1": "B4062850",
+        "AutoV2": "B814F4FF5E",
+        "SHA256": "B814F4FF5EB0F49313E6564558EC0275FC389B878E1193AE1D93840CB8417E4C",
+        "CRC32": "C2D0AD58",
+        "BLAKE3": "0913B0CFD7633E10D719A8AFF4A1EE40711BF0F4A42F7C8CBA06C569C7B48E74",
+        "AutoV3": "E2AE2F20471B"
+      },
+      "primary": true,
+      "downloadUrl": "https://civitai.com/api/download/models/1990680"
+    }
+  ],
+  "images": [
+    {
+      "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/0fdb9440-79ec-4370-8e1e-1c392e42a011/width=832/87182778.jpeg",
+      "nsfwLevel": 2,
+      "width": 832,
+      "height": 1216,
+      "hash": "UXOV=c-5,9%2_MXUx]%2%KS%NMWA.8RPoJtS",
+      "type": "image",
+      "metadata": {
+        "hash": "UXOV=c-5,9%2_MXUx]%2%KS%NMWA.8RPoJtS",
+        "size": 1131355,
+        "width": 832,
+        "height": 1216
+      },
+      "minor": false,
+      "poi": false,
+      "meta": {
+        "Size": "832x1216",
+        "seed": 2609270124,
+        "Model": "waiNSFWIllustrious_v140",
+        "steps": 20,
+        "hashes": {
+          "model": "bdb59bac77",
+          "lora:oguri-cap-nekoforge": "e2ae2f20471b"
+        },
+        "prompt": "masterpiece,best quality,very detailed,anime coloring,\n\u003Clora:oguri-cap-nekoforge:1\u003E ,oguri_cap_nekoforge, 1girl, blue eyes, grey hair, multicolored hair, two-tone hair, ahoge, horse ears, horse tail, grey tail, ear ornament, v-shaped eyebrows, breasts, oguri cap (umamusume)\nlooking at viewer,smile,v-shaped eyebrows, \ntracen school uniform, sailor collar, sailor shirt, purple shirt, white skirt, pleated skirt, frilled skirt, purple bowtie, white thighhighs, zettai ryouiki, brown footwear, summer uniform, puffy short sleeves, horseshoe ornament",
+        "Version": "1.10.1",
+        "sampler": "Euler a",
+        "cfgScale": 5.5,
+        "clipSkip": 2,
+        "resources": [
+          {
+            "hash": "e2ae2f20471b",
+            "name": "oguri-cap-nekoforge",
+            "type": "lora",
+            "weight": 1
+          },
+          {
+            "hash": "bdb59bac77",
+            "name": "waiNSFWIllustrious_v140",
+            "type": "model"
+          }
+        ],
+        "Model hash": "bdb59bac77",
+        "Schedule type": "Automatic",
+        "negativePrompt": "bad quality,worst quality,worst detail,sketch,censor,watermark,text,",
+        "ADetailer model": "face_yolov8n.pt",
+        "ADetailer version": "25.3.0",
+        "ADetailer mask blur": "4",
+        "ADetailer confidence": "0.3",
+        "ADetailer dilate erode": "4",
+        "ADetailer inpaint padding": "32",
+        "ADetailer denoising strength": "0.4",
+        "ADetailer inpaint only masked": "True"
+      },
+      "availability": "Public",
+      "hasMeta": true,
+      "hasPositivePrompt": true,
+      "onSite": false,
+      "remixOfId": null
+    },
+    {
+      "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/429dbf54-34e6-4ba4-bbb1-7c0ab387127d/width=832/87182780.jpeg",
+      "nsfwLevel": 2,
+      "width": 832,
+      "height": 1216,
+      "hash": "U8H_=P9G3GT|[7kW00DP00~WyDxV8wE2oIpI",
+      "type": "image",
+      "metadata": {
+        "hash": "U8H_=P9G3GT|[7kW00DP00~WyDxV8wE2oIpI",
+        "size": 1231256,
+        "width": 832,
+        "height": 1216
+      },
+      "minor": false,
+      "poi": false,
+      "meta": {
+        "Size": "832x1216",
+        "seed": 4291264080,
+        "Model": "waiNSFWIllustrious_v140",
+        "steps": 20,
+        "hashes": {
+          "model": "bdb59bac77",
+          "lora:oguri-cap-nekoforge": "e2ae2f20471b"
+        },
+        "prompt": "masterpiece,best quality,very detailed,anime coloring,\n\u003Clora:oguri-cap-nekoforge:1\u003E,oguri_cap_nekoforge,1girl,blue eyes,grey hair,multicolored hair,two-tone hair,ahoge,horse ears,horse tail,grey tail,ear ornament,v-shaped eyebrows,breasts,oguri cap (umamusume),\nlooking at viewer,smile,v-shaped eyebrows,\nwhite jacket, white shirt, blue skirt, pleated skirt, black pantyhose, fur-trimmed boots, white footwear, red neckerchief, sailor collar, fur trim, grey belt",
+        "Version": "1.10.1",
+        "sampler": "Euler a",
+        "cfgScale": 5.5,
+        "clipSkip": 2,
+        "resources": [
+          {
+            "hash": "e2ae2f20471b",
+            "name": "oguri-cap-nekoforge",
+            "type": "lora",
+            "weight": 1
+          },
+          {
+            "hash": "bdb59bac77",
+            "name": "waiNSFWIllustrious_v140",
+            "type": "model"
+          }
+        ],
+        "Model hash": "bdb59bac77",
+        "Schedule type": "Automatic",
+        "negativePrompt": "bad quality,worst quality,worst detail,sketch,censor,watermark,text,",
+        "ADetailer model": "face_yolov8n.pt",
+        "ADetailer version": "25.3.0",
+        "ADetailer mask blur": "4",
+        "ADetailer confidence": "0.3",
+        "ADetailer dilate erode": "4",
+        "ADetailer inpaint padding": "32",
+        "ADetailer denoising strength": "0.4",
+        "ADetailer inpaint only masked": "True"
+      },
+      "availability": "Public",
+      "hasMeta": true,
+      "hasPositivePrompt": true,
+      "onSite": false,
+      "remixOfId": null
+    },
+    {
+      "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/cdc46400-b865-45f5-b5bc-dd97089e164f/width=832/87182785.jpeg",
+      "nsfwLevel": 2,
+      "width": 832,
+      "height": 1216,
+      "hash": "UDG+B+9Y00Io~os7s:Si01tS^+Z~4T4:o}?H",
+      "type": "image",
+      "metadata": {
+        "hash": "UDG+B+9Y00Io~os7s:Si01tS^+Z~4T4:o}?H",
+        "size": 1124297,
+        "width": 832,
+        "height": 1216
+      },
+      "minor": false,
+      "poi": false,
+      "meta": {
+        "Size": "832x1216",
+        "seed": 4219268904,
+        "Model": "waiNSFWIllustrious_v140",
+        "steps": 20,
+        "hashes": {
+          "model": "bdb59bac77",
+          "lora:oguri-cap-nekoforge": "e2ae2f20471b"
+        },
+        "prompt": "masterpiece,best quality,very detailed,anime coloring,\n\u003Clora:oguri-cap-nekoforge:1\u003E,oguri_cap_nekoforge,1girl,blue eyes,grey hair,multicolored hair,two-tone hair,ahoge,horse ears,horse tail,grey tail,ear ornament,v-shaped eyebrows,breasts,oguri cap (umamusume),\nlooking at viewer,smile,v-shaped eyebrows,\nwhite jacket, cropped jacket, red shorts, short shorts, purple thighhighs, garter straps, white footwear, boots, purple choker, pendant choker, midriff",
+        "Version": "1.10.1",
+        "sampler": "Euler a",
+        "cfgScale": 5.5,
+        "clipSkip": 2,
+        "resources": [
+          {
+            "hash": "e2ae2f20471b",
+            "name": "oguri-cap-nekoforge",
+            "type": "lora",
+            "weight": 1
+          },
+          {
+            "hash": "bdb59bac77",
+            "name": "waiNSFWIllustrious_v140",
+            "type": "model"
+          }
+        ],
+        "Model hash": "bdb59bac77",
+        "Schedule type": "Automatic",
+        "negativePrompt": "bad quality,worst quality,worst detail,sketch,censor,watermark,text,",
+        "ADetailer model": "face_yolov8n.pt",
+        "ADetailer version": "25.3.0",
+        "ADetailer mask blur": "4",
+        "ADetailer confidence": "0.3",
+        "ADetailer dilate erode": "4",
+        "ADetailer inpaint padding": "32",
+        "ADetailer denoising strength": "0.4",
+        "ADetailer inpaint only masked": "True"
+      },
+      "availability": "Public",
+      "hasMeta": true,
+      "hasPositivePrompt": true,
+      "onSite": false,
+      "remixOfId": null
+    },
+    {
+      "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/99e35a51-94d2-4871-b669-edcfa9e6b67f/width=832/87182791.jpeg",
+      "nsfwLevel": 1,
+      "width": 832,
+      "height": 1216,
+      "hash": "UfMGk,W=H=jF_MM{xukC-TV@xGV@tls:WAj[",
+      "type": "image",
+      "metadata": {
+        "hash": "UfMGk,W=H=jF_MM{xukC-TV@xGV@tls:WAj[",
+        "size": 1164244,
+        "width": 832,
+        "height": 1216
+      },
+      "minor": false,
+      "poi": false,
+      "meta": {
+        "Size": "832x1216",
+        "seed": 1346408604,
+        "Model": "waiNSFWIllustrious_v140",
+        "steps": 20,
+        "hashes": {
+          "model": "bdb59bac77",
+          "lora:oguri-cap-nekoforge": "e2ae2f20471b"
+        },
+        "prompt": "masterpiece,best quality,very detailed,anime coloring,\n\u003Clora:oguri-cap-nekoforge:1\u003E,oguri_cap_nekoforge,1girl,blue eyes,grey hair,multicolored hair,two-tone hair,ahoge,horse ears,horse tail,grey tail,ear ornament,v-shaped eyebrows,breasts,oguri cap (umamusume),\nlooking at viewer,smile,v-shaped eyebrows,\nmaid, maid headdress, apron, puffy sleeves, black dress, white apron, lace, skirt, thighhighs, ribbon, wrist cuffs",
+        "Version": "1.10.1",
+        "sampler": "Euler a",
+        "cfgScale": 5.5,
+        "clipSkip": 2,
+        "resources": [
+          {
+            "hash": "e2ae2f20471b",
+            "name": "oguri-cap-nekoforge",
+            "type": "lora",
+            "weight": 1
+          },
+          {
+            "hash": "bdb59bac77",
+            "name": "waiNSFWIllustrious_v140",
+            "type": "model"
+          }
+        ],
+        "Model hash": "bdb59bac77",
+        "Schedule type": "Automatic",
+        "negativePrompt": "bad quality,worst quality,worst detail,sketch,censor,watermark,text,",
+        "ADetailer model": "face_yolov8n.pt",
+        "ADetailer version": "25.3.0",
+        "ADetailer mask blur": "4",
+        "ADetailer confidence": "0.3",
+        "ADetailer dilate erode": "4",
+        "ADetailer inpaint padding": "32",
+        "ADetailer denoising strength": "0.4",
+        "ADetailer inpaint only masked": "True"
+      },
+      "availability": "Public",
+      "hasMeta": true,
+      "hasPositivePrompt": true,
+      "onSite": false,
+      "remixOfId": null
+    },
+    {
+      "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/6c34285e-d561-44de-8525-e8d281618d94/width=832/87182878.jpeg",
+      "nsfwLevel": 4,
+      "width": 832,
+      "height": 1216,
+      "hash": "U7NTRP4T87?IC[004:4n00MJ}[E30003kV^%",
+      "type": "image",
+      "metadata": {
+        "hash": "U7NTRP4T87?IC[004:4n00MJ}[E30003kV^%",
+        "size": 1112729,
+        "width": 832,
+        "height": 1216
+      },
+      "minor": false,
+      "poi": false,
+      "meta": {
+        "Size": "832x1216",
+        "seed": 4285700002,
+        "Model": "waiNSFWIllustrious_v140",
+        "steps": 20,
+        "hashes": {
+          "model": "bdb59bac77",
+          "lora:oguri-cap-nekoforge": "e2ae2f20471b"
+        },
+        "prompt": "masterpiece,best quality,very detailed,anime coloring,\n\u003Clora:oguri-cap-nekoforge:1\u003E,oguri_cap_nekoforge,1girl,blue eyes,grey hair,multicolored hair,two-tone hair,ahoge,horse ears,horse tail,grey tail,ear ornament,v-shaped eyebrows,breasts,oguri cap (umamusume),\nlooking at viewer,smile,v-shaped eyebrows,\nshort shorts, crop top, sports bra, sneakers, socks, racerback",
+        "Version": "1.10.1",
+        "sampler": "Euler a",
+        "cfgScale": 5.5,
+        "clipSkip": 2,
+        "resources": [
+          {
+            "hash": "e2ae2f20471b",
+            "name": "oguri-cap-nekoforge",
+            "type": "lora",
+            "weight": 1
+          },
+          {
+            "hash": "bdb59bac77",
+            "name": "waiNSFWIllustrious_v140",
+            "type": "model"
+          }
+        ],
+        "Model hash": "bdb59bac77",
+        "Schedule type": "Automatic",
+        "negativePrompt": "bad quality,worst quality,worst detail,sketch,censor,watermark,text,",
+        "ADetailer model": "face_yolov8n.pt",
+        "ADetailer version": "25.3.0",
+        "ADetailer mask blur": "4",
+        "ADetailer confidence": "0.3",
+        "ADetailer dilate erode": "4",
+        "ADetailer inpaint padding": "32",
+        "ADetailer denoising strength": "0.4",
+        "ADetailer inpaint only masked": "True"
+      },
+      "availability": "Public",
+      "hasMeta": true,
+      "hasPositivePrompt": true,
+      "onSite": false,
+      "remixOfId": null
+    },
+    {
+      "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/08ff4b55-0f63-404d-8ad5-7f7837172ded/width=832/87182972.jpeg",
+      "nsfwLevel": 4,
+      "width": 832,
+      "height": 1216,
+      "hash": "UQPPim.7%#xaUH4:w|Nx9_JCNHRlXnI@XSjF",
+      "type": "image",
+      "metadata": {
+        "hash": "UQPPim.7%#xaUH4:w|Nx9_JCNHRlXnI@XSjF",
+        "size": 1108408,
+        "width": 832,
+        "height": 1216
+      },
+      "minor": false,
+      "poi": false,
+      "meta": {
+        "Size": "832x1216",
+        "seed": 2258984922,
+        "Model": "waiNSFWIllustrious_v140",
+        "steps": 20,
+        "hashes": {
+          "model": "bdb59bac77",
+          "lora:oguri-cap-nekoforge": "e2ae2f20471b"
+        },
+        "prompt": "masterpiece,best quality,very detailed,anime coloring,\n\u003Clora:oguri-cap-nekoforge:1\u003E,oguri_cap_nekoforge,1girl,blue eyes,grey hair,multicolored hair,two-tone hair,ahoge,horse ears,horse tail,grey tail,ear ornament,v-shaped eyebrows,breasts,oguri cap (umamusume),\nlooking at viewer,smile,v-shaped eyebrows,\nbikini, string bikini, halterneck, side-tie bikini bottom, swimsuit, sandals, beach, water drop",
+        "Version": "1.10.1",
+        "sampler": "Euler a",
+        "cfgScale": 5.5,
+        "clipSkip": 2,
+        "resources": [
+          {
+            "hash": "e2ae2f20471b",
+            "name": "oguri-cap-nekoforge",
+            "type": "lora",
+            "weight": 1
+          },
+          {
+            "hash": "bdb59bac77",
+            "name": "waiNSFWIllustrious_v140",
+            "type": "model"
+          }
+        ],
+        "Model hash": "bdb59bac77",
+        "Schedule type": "Automatic",
+        "negativePrompt": "bad quality,worst quality,worst detail,sketch,censor,watermark,text,",
+        "ADetailer model": "face_yolov8n.pt",
+        "ADetailer version": "25.3.0",
+        "ADetailer mask blur": "4",
+        "ADetailer confidence": "0.3",
+        "ADetailer dilate erode": "4",
+        "ADetailer inpaint padding": "32",
+        "ADetailer denoising strength": "0.4",
+        "ADetailer inpaint only masked": "True"
+      },
+      "availability": "Public",
+      "hasMeta": true,
+      "hasPositivePrompt": true,
+      "onSite": false,
+      "remixOfId": null
+    },
+    {
+      "url": "https://image.civitai.com/xG1nkqKTMzGDvpLrqFT7WA/ea398bf1-6b57-49f4-802e-4ea790b1372c/width=832/87183050.jpeg",
+      "nsfwLevel": 2,
+      "width": 832,
+      "height": 1216,
+      "hash": "UBPGBOv{D%8|~RDj#gDhK%$w=}g4%MM{00IA",
+      "type": "image",
+      "metadata": {
+        "hash": "UBPGBOv{D%8|~RDj#gDhK%$w=}g4%MM{00IA",
+        "size": 1207536,
+        "width": 832,
+        "height": 1216
+      },
+      "minor": false,
+      "poi": false,
+      "meta": {
+        "Size": "832x1216",
+        "seed": 298969006,
+        "Model": "waiNSFWIllustrious_v140",
+        "steps": 20,
+        "hashes": {
+          "model": "bdb59bac77",
+          "lora:oguri-cap-nekoforge": "e2ae2f20471b"
+        },
+        "prompt": "masterpiece,best quality,very detailed,anime coloring,\n\u003Clora:oguri-cap-nekoforge:1\u003E,oguri_cap_nekoforge,1girl,blue eyes,grey hair,multicolored hair,two-tone hair,ahoge,horse ears,horse tail,grey tail,ear ornament,v-shaped eyebrows,breasts,oguri cap (umamusume),\nlooking at viewer,smile,v-shaped eyebrows,\nwedding dress, veil, bride, bouquet, long gloves, lace, white dress",
+        "Version": "1.10.1",
+        "sampler": "Euler a",
+        "cfgScale": 5.5,
+        "clipSkip": 2,
+        "resources": [
+          {
+            "hash": "e2ae2f20471b",
+            "name": "oguri-cap-nekoforge",
+            "type": "lora",
+            "weight": 1
+          },
+          {
+            "hash": "bdb59bac77",
+            "name": "waiNSFWIllustrious_v140",
+            "type": "model"
+          }
+        ],
+        "Model hash": "bdb59bac77",
+        "Schedule type": "Automatic",
+        "negativePrompt": "bad quality,worst quality,worst detail,sketch,censor,watermark,text,",
+        "ADetailer model": "face_yolov8n.pt",
+        "ADetailer version": "25.3.0",
+        "ADetailer mask blur": "4",
+        "ADetailer confidence": "0.3",
+        "ADetailer dilate erode": "4",
+        "ADetailer inpaint padding": "32",
+        "ADetailer denoising strength": "0.4",
+        "ADetailer inpaint only masked": "True"
+      },
+      "availability": "Public",
+      "hasMeta": true,
+      "hasPositivePrompt": true,
+      "onSite": false,
+      "remixOfId": null
+    }
+  ],
+  "downloadUrl": "https://civitai.com/api/download/models/1990680"
+}

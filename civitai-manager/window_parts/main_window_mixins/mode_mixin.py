@@ -33,6 +33,9 @@ class ModeMixin:
             self.cancel_model_name_edit()
         if getattr(self, '_filename_editing', False):
             self.cancel_filename_edit()
+        search_filter_timer = getattr(self, 'search_filter_timer', None)
+        if search_filter_timer:
+            search_filter_timer.stop()
         self._bump_ui_generation()
         self.current_left_view = self.MODE_DOWNLOADED
         self.title_label.setText("Downloaded Models")

@@ -38,6 +38,8 @@ Everything is saved and being saved locally. The API Key is saved using **Window
 - Model's Description. (Available offline)
 - Input text to add custom tag to filename
 - Manages downloaded models
+- Control of the Model name, FilePath name, Model Showcase Images and Tags
+
 
 ### Download History
 - Keeps tracking of every download made. (Saved on local database)

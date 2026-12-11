@@ -367,6 +367,7 @@ class DetailsMixin:
         self.cancel_filename_edit()
         model_data = self._normalize_model_payload(model_data)
         self.current_model = model_data
+        self._last_downloaded_file_path = None
         try:
             self._last_details_model_data = model_data
             self._last_details_from_downloaded = bool(
@@ -785,29 +786,15 @@ class DetailsMixin:
             version = self._normalize_version_payload(selected_items[0].data(Qt.UserRole))
             self.current_version = version
             in_downloaded = getattr(self, 'current_left_view', 'search') == 'downloaded'
-            self._current_download_info = None
+            info = self._set_downloaded_file_path_for_version(version)
             try:
                 if hasattr(self, 'custom_tags_input'):
                     if in_downloaded:
                         filename_text = "No file downloaded for this version"
-                        self._last_downloaded_file_path = None
-                        try:
-                            mid = (self.current_model or {}).get('id') or (self.current_model or {}).get('model_id')
-                            vid = version.get('id') or version.get('version_id')
-                            if mid and vid and hasattr(self, 'db_manager'):
-                                info = self.db_manager.get_downloaded_file_info(mid, vid)
-                                if info:
-                                    self._current_download_info = info
-                                    if info.get('file_path'):
-                                        filename_text = os.path.basename(info.get('file_path'))
-                                        self._last_downloaded_file_path = info.get('file_path')
-                                    elif info.get('original_file_name'):
-                                        filename_text = info.get('original_file_name')
-                                        self._last_downloaded_file_path = self._resolve_downloaded_file_path(
-                                            info.get('original_file_name')
-                                        )
-                        except Exception:
-                            pass
+                        if info and info.get('file_path'):
+                            filename_text = os.path.basename(info.get('file_path'))
+                        elif info and info.get('original_file_name'):
+                            filename_text = info.get('original_file_name')
                         self.custom_tags_input.setReadOnly(True)
                         self.custom_tags_input.setPlaceholderText("Downloaded filename")
                         self.custom_tags_input.setText(filename_text)
@@ -1057,6 +1044,37 @@ class DetailsMixin:
             self._log_exception('details:get_downloaded_file_path_for_current', e)
             return None
 
+    def _set_downloaded_file_path_for_version(self, version):
+        self._last_downloaded_file_path = None
+        self._current_download_info = None
+        if getattr(self, 'current_left_view', 'search') != 'downloaded':
+            return None
+
+        try:
+            mid = (self.current_model or {}).get('id') or (self.current_model or {}).get('model_id')
+            vid = version.get('id') or version.get('version_id')
+            if mid and vid and hasattr(self, 'db_manager'):
+                info = self.db_manager.get_downloaded_file_info(mid, vid)
+                if info:
+                    self._current_download_info = info
+                    self._last_downloaded_file_path = info.get('file_path')
+                    if not self._last_downloaded_file_path and info.get('original_file_name'):
+                        self._last_downloaded_file_path = self._resolve_downloaded_file_path(
+                            info.get('original_file_name')
+                        )
+                    return info
+        except Exception as e:
+            self._log_exception('details:set downloaded file path for version', e)
+        return None
+
+    def version_item_clicked(self, item):
+        if getattr(self, 'current_left_view', 'search') != 'downloaded':
+            return
+        version = self._normalize_version_payload(item.data(Qt.UserRole))
+        self.current_version = version
+        self._set_downloaded_file_path_for_version(version)
+        self._update_show_in_folder_state()
+
     def _update_show_in_folder_state(self):
         if not hasattr(self, 'show_in_folder_btn'):
             return
@@ -1068,26 +1086,26 @@ class DetailsMixin:
             self.show_in_folder_btn.setVisible(False)
             return
 
-        file_path = self._get_downloaded_file_path_for_current()
+        file_path = getattr(self, '_last_downloaded_file_path', None)
         exists = bool(file_path and os.path.exists(file_path))
         self.show_in_folder_btn.setVisible(True)
         self.show_in_folder_btn.setEnabled(exists)
 
-    def show_model_in_folder(self):
-        file_path = self._get_downloaded_file_path_for_current()
-        if not file_path:
-            return
+    # def show_model_in_folder(self):
+    #     file_path = self._get_downloaded_file_path_for_current()
+    #     if not file_path:
+    #         return
 
-        try:
-            if os.name == 'nt':
-                if os.path.isdir(file_path):
-                    subprocess.Popen(['explorer', file_path])
-                else:
-                    subprocess.Popen(['explorer', '/select,', os.path.normpath(file_path)])
-            else:
-                target = file_path
-                if not os.path.isdir(target):
-                    target = os.path.dirname(target)
-                QDesktopServices.openUrl(QUrl.fromLocalFile(target))
-        except Exception as e:
-            self._log_exception('details:show_model_in_folder', e)
+    #     try:
+    #         if os.name == 'nt':
+    #             if os.path.isdir(file_path):
+    #                 subprocess.Popen(['explorer', file_path])
+    #             else:
+    #                 subprocess.Popen(['explorer', '/select,', os.path.normpath(file_path)])
+    #         else:
+    #             target = file_path
+    #             if not os.path.isdir(target):
+    #                 target = os.path.dirname(target)
+    #             QDesktopServices.openUrl(QUrl.fromLocalFile(target))
+    #     except Exception as e:
+    #         self._log_exception('details:show_model_in_folder', e)

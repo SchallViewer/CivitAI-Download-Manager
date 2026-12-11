@@ -50,8 +50,8 @@ class MainWindow(
     def __init__(self, settings_manager=None):
         super().__init__()
         self.setWindowTitle("Civitai Download Manager")
-        self.setGeometry(100, 100, 1200, 800)
-        self.setMinimumSize(1000, 700)
+        self.setGeometry(100, 100, 1220, 800)
+        self.setMinimumSize(1220, 700)
         
         # Apply Civitai color palette
         palette = self.palette()
