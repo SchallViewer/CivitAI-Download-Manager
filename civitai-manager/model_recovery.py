@@ -601,6 +601,7 @@ class RecoveryWorker(QThread):
             # Check API status first
             self.status_update.emit("Checking CivitAI API status...")
             if not self.check_api_status():
+                self.rollback_recovery()
                 self.recovery_finished.emit({
                     'success': False,
                     'error': 'CivitAI API is not accessible. Please check your internet connection.'
@@ -612,6 +613,7 @@ class RecoveryWorker(QThread):
             model_files = self.find_model_files()
             
             if not model_files:
+                self.rollback_recovery()
                 self.recovery_finished.emit({
                     'success': True,
                     'successful': 0,
@@ -1123,10 +1125,9 @@ class RecoveryProgressDialog(QDialog):
 class RecoveryResultsDialog(QDialog):
     """Dialog to show recovery results"""
     
-    def __init__(self, results, worker=None, parent=None):
+    def __init__(self, results, parent=None):
         super().__init__(parent)
         self.results = results
-        self.worker = worker  # Keep reference to worker for rollback
         self.setWindowTitle("Model Recovery Results")
         self.setModal(True)
         self.resize(700, 500)
@@ -1265,25 +1266,6 @@ class RecoveryResultsDialog(QDialog):
         
         # Footer with buttons
         footer_layout = QHBoxLayout()
-        
-        # Rollback button (only show if recovery was successful and worker available)
-        if self.results.get('success') and self.worker and self.results.get('successful', 0) > 0:
-            rollback_button = QPushButton("🔄 Rollback Changes (Test)")
-            rollback_button.setStyleSheet("""
-                QPushButton {
-                    background-color: #8b0000;
-                    color: white;
-                    padding: 12px 20px;
-                    border-radius: 6px;
-                    font-weight: bold;
-                    font-size: 13px;
-                }
-                QPushButton:hover {
-                    background-color: #a00000;
-                }
-            """)
-            rollback_button.clicked.connect(self.rollback_changes)
-            footer_layout.addWidget(rollback_button)
         
         footer_layout.addStretch()
         
@@ -1438,46 +1420,6 @@ class RecoveryResultsDialog(QDialog):
                 f"Failed to open Downloaded Explorer: {str(e)}"
             )
         
-    def rollback_changes(self):
-        """Rollback the recovery changes"""
-        if not self.worker:
-            return
-            
-        reply = QMessageBox.question(
-            self,
-            "Rollback Recovery",
-            f"Are you sure you want to rollback all {self.results.get('successful', 0)} recovered models?\n\n"
-            "This will remove all metadata and images that were added during this recovery session.",
-            QMessageBox.Yes | QMessageBox.No,
-            QMessageBox.No
-        )
-        
-        if reply == QMessageBox.Yes:
-            if self.worker.rollback_recovery():
-                QMessageBox.information(
-                    self,
-                    "Rollback Complete",
-                    "All recovery changes have been successfully rolled back.\n\n"
-                    "The database has been restored to its state before the recovery."
-                )
-                # Update the dialog title to indicate rollback
-                self.setWindowTitle("Model Recovery Results (ROLLED BACK)")
-                
-                # Disable rollback button
-                for button in self.findChildren(QPushButton):
-                    if button.text() == "Rollback Changes (Test)":
-                        button.setEnabled(False)
-                        button.setText("Changes Rolled Back")
-                        break
-                        
-            else:
-                QMessageBox.critical(
-                    self,
-                    "Rollback Failed",
-                    "Failed to rollback recovery changes.\n\n"
-                    "The database may be in an inconsistent state."
-                )
-    
     def open_html_visualizer(self):
         """Open the HTML visualizer in the default web browser"""
         html_file = self.results.get('html_file')
@@ -1577,8 +1519,7 @@ class ModelRecoveryManager:
                 # Use the actual results from the worker (includes html_file)
                 final_results = progress_dialog.final_results
                 
-                # Show results dialog with worker reference for rollback
-                results_dialog = RecoveryResultsDialog(final_results, progress_dialog.worker, main)
+                results_dialog = RecoveryResultsDialog(final_results, main)
                 results_dialog.exec_()
                 
                 # Refresh downloaded models view if any were recovered
