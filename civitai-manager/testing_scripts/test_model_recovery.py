@@ -212,7 +212,7 @@ class RecoveryImageTests(unittest.TestCase):
                 working_dir, "images", "Test_Model_123"
             )
             with patch(
-                "model_recovery.get_model_images_dir",
+                "recovery_parts.image_mixin.get_model_images_dir",
                 return_value=image_directory,
             ):
                 with patch("model_recovery.requests.get", return_value=response):
@@ -233,6 +233,17 @@ class RecoveryImageTests(unittest.TestCase):
             self.assertEqual(image_paths, [expected_path])
             with Image.open(expected_path) as recovered:
                 self.assertLessEqual(recovered.width * recovered.height, MAX_IMAGE_AREA)
+
+    def test_html_export_finds_templates_from_recovery_parts(self):
+        worker = RecoveryWorker([], None, "")
+        with tempfile.TemporaryDirectory() as output_dir:
+            with patch(
+                "recovery_parts.image_mixin.tempfile.gettempdir",
+                return_value=output_dir,
+            ):
+                html_file = worker.export_html_visualizer({})
+
+            self.assertTrue(os.path.isfile(html_file))
 
 
 class RecoveryResultsDialogTests(unittest.TestCase):
