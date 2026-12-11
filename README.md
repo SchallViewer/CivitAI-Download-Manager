@@ -3,7 +3,7 @@
 </div>
 
 
-# CivitAI Download Manager v0.7.1-beta
+# CivitAI Download Manager v0.8.0-beta
 Desktop application for brownsing, downloading and managing Checkpoints, LoRA's and Embedding models from <a href=civitai.com> CivitAI </a> using public REST-API. <br>
 [CivitAI API Documentation](https://developer.civitai.com/docs/intro)
 
