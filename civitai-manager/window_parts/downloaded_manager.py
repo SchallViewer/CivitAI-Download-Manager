@@ -3,7 +3,7 @@ import logging
 from functools import wraps
 
 from PyQt5.QtGui import QPixmap
-from PyQt5.QtCore import Qt
+from PyQt5.QtCore import QObject, QThread, Qt, pyqtSignal, pyqtSlot
 from ui_components import ModelCard
 from window_parts.downloaded_aggregator import aggregate_downloaded
 from window_parts.downloaded_filters import ActiveFilters
@@ -20,6 +20,52 @@ SCROLL_BOTTOM_THRESHOLD = 100
 SEARCH_CACHE_SIZE = 21
 LAZY_RENDER_THRESHOLD = 100
 LAZY_RENDER_BATCH_SIZE = 28
+
+
+def _downloaded_db_change_token(db_manager):
+    with db_manager._lock:
+        connection = db_manager.conn
+        data_version = connection.execute("PRAGMA data_version").fetchone()[0]
+        return connection.total_changes, data_version
+
+
+class DownloadedModelsWorker(QThread):
+    loaded = pyqtSignal(object, object)
+    failed = pyqtSignal(str)
+
+    def __init__(self, db_manager, parent=None):
+        super().__init__(parent)
+        self.db_manager = db_manager
+
+    def run(self):
+        try:
+            with self.db_manager._lock:
+                revision = _downloaded_db_change_token(self.db_manager)
+                models = self.db_manager.get_downloaded_models() or []
+                get_versions = getattr(self.db_manager, 'get_model_versions', None)
+                aggregated = aggregate_downloaded(models, get_versions)
+            self.loaded.emit(revision, aggregated)
+        except Exception as error:
+            LOGGER.exception("Error loading downloaded models")
+            self.failed.emit(str(error))
+
+
+class DownloadedModelsLoadReceiver(QObject):
+    def __init__(self, manager, parent=None):
+        super().__init__(parent if isinstance(parent, QObject) else None)
+        self.manager = manager
+
+    @pyqtSlot(object, object)
+    def loaded(self, revision, aggregated):
+        self.manager._on_downloaded_models_loaded(revision, aggregated)
+
+    @pyqtSlot(str)
+    def failed(self, error):
+        self.manager._on_downloaded_models_load_failed(error)
+
+    @pyqtSlot()
+    def finished(self):
+        self.manager._on_downloaded_models_worker_finished()
 
 
 def _log_errors(fallback=None):
@@ -43,6 +89,13 @@ class DownloadedManager:
     def __init__(self, main_window):
         self.main_window = main_window
         self.filter_utils = ModelFilterUtils()
+        self._downloaded_worker = None
+        self._downloaded_load_receiver = DownloadedModelsLoadReceiver(
+            self, main_window
+        )
+        self._pending_apply_downloaded_filters = True
+        self._pending_configure_downloaded_filters = False
+        self._reload_downloaded_after_worker = False
 
     @staticmethod
     def _clear_grid(grid_layout):
@@ -136,30 +189,9 @@ class DownloadedManager:
                 LOGGER.debug("Could not reset search pagination", exc_info=True)
             
             LOGGER.debug("Loading left-panel downloaded models")
-            self.load_downloaded_models_left(apply_filters=False)
-            main.status_bar.showMessage("Showing downloaded models")
-            
-            # Update filter options for downloaded explorer (after models are loaded)
-            LOGGER.debug("Setting up downloaded filters")
-            self.setup_downloaded_filters()
-            self.filter_downloaded_models()
-            
-            # Try to restore previous model selection if switching from search
-            LOGGER.debug("Restoring previous model selection when available")
-            try:
-                saved_selection = getattr(main, '_saved_selection', {})
-                if (saved_selection.get('view') == 'search' and 
-                    saved_selection.get('model_id')):
-                    # Try to find and select the same model in downloaded results
-                    LOGGER.debug(
-                        "Restoring selection for model ID %s",
-                        saved_selection.get('model_id'),
-                    )
-                    self.restore_downloaded_selection(saved_selection.get('model_id'), saved_selection.get('version_id'))
-                else:
-                    LOGGER.debug("No previous selection to restore")
-            except Exception:
-                LOGGER.exception("Could not restore the previous model selection")
+            self.load_downloaded_models_left(
+                apply_filters=True, configure_filters=True
+            )
 
         except Exception as e:
             LOGGER.exception("Error showing downloaded explorer")
@@ -202,7 +234,7 @@ class DownloadedManager:
         if snapshot is not None:
             SearchFilterProfile(snapshot).apply(self.main_window)
     
-    def load_downloaded_models_left(self, apply_filters=True):
+    def load_downloaded_models_left(self, apply_filters=True, configure_filters=False):
         """Load downloaded models into the left-hand model grid."""
         main = self.main_window
 
@@ -215,29 +247,80 @@ class DownloadedManager:
                 self.load_more_downloaded_models_if_needed
             )
             main._downloaded_lazy_scroll_connected = True
-        
-        # Clear existing grid
+
+        self._pending_apply_downloaded_filters = apply_filters
+        self._pending_configure_downloaded_filters = configure_filters
         try:
             self._clear_grid(main.model_grid_layout)
             main.model_cards = []
-            
-            models = main.db_manager.get_downloaded_models() or []
+            revision = self._downloaded_db_change_token()
         except Exception:
-            LOGGER.exception("Error fetching downloaded models")
-            models = []
-        
-        if not hasattr(main, '_left_agg_downloaded'):
-            main._left_agg_downloaded = {}
-        main._left_agg_downloaded.clear()
-        get_versions = getattr(
-            getattr(main, 'db_manager', None), 'get_model_versions', None
+            LOGGER.exception("Could not prepare downloaded models load")
+            main.status_bar.showMessage("Error fetching downloaded models")
+            return
+
+        if (
+            hasattr(main, '_left_agg_downloaded')
+            and getattr(main, '_left_agg_downloaded_revision', None) == revision
+        ):
+            self._finish_downloaded_models_load()
+            return
+
+        worker = self._downloaded_worker
+        if worker is not None and worker.isRunning():
+            return
+
+        main.status_bar.showMessage("Loading downloaded models...")
+        worker = DownloadedModelsWorker(main.db_manager, main)
+        self._downloaded_worker = worker
+        worker.loaded.connect(self._downloaded_load_receiver.loaded)
+        worker.failed.connect(self._downloaded_load_receiver.failed)
+        worker.finished.connect(self._downloaded_load_receiver.finished)
+        worker.finished.connect(worker.deleteLater)
+        worker.start()
+
+    def _downloaded_db_change_token(self):
+        return _downloaded_db_change_token(self.main_window.db_manager)
+
+    def _on_downloaded_models_loaded(self, revision, aggregated):
+        if revision != self._downloaded_db_change_token():
+            self._reload_downloaded_after_worker = True
+            return
+
+        self.main_window._left_agg_downloaded = aggregated
+        self.main_window._left_agg_downloaded_revision = revision
+        self._finish_downloaded_models_load()
+
+    def _on_downloaded_models_load_failed(self, error):
+        LOGGER.error("Could not fetch downloaded models: %s", error)
+        self.main_window.status_bar.showMessage(
+            f"Error fetching downloaded models: {error}"
         )
-        main._left_agg_downloaded.update(
-            aggregate_downloaded(models, get_versions)
-        )
-        
-        if apply_filters:
+
+    def _on_downloaded_models_worker_finished(self):
+        self._downloaded_worker = None
+        if self._reload_downloaded_after_worker:
+            self._reload_downloaded_after_worker = False
+            self.load_downloaded_models_left(
+                self._pending_apply_downloaded_filters,
+                self._pending_configure_downloaded_filters,
+            )
+
+    def _finish_downloaded_models_load(self):
+        if self._pending_configure_downloaded_filters:
+            self.setup_downloaded_filters()
+        if self._pending_apply_downloaded_filters:
             self.filter_downloaded_models()
+        if self._pending_configure_downloaded_filters:
+            saved_selection = getattr(self.main_window, '_saved_selection', {})
+            if (
+                saved_selection.get('view') == 'search'
+                and saved_selection.get('model_id')
+            ):
+                self.restore_downloaded_selection(
+                    saved_selection.get('model_id'),
+                    saved_selection.get('version_id'),
+                )
     
     @_log_errors()
     def restore_downloaded_selection(self, target_model_id, target_version_id=None):
