@@ -257,9 +257,10 @@ class DownloadedManagerLazyRenderingTests(unittest.TestCase):
         manager.show_downloaded_explorer()
 
         manager.load_downloaded_models_left.assert_called_once_with(
-            apply_filters=False
+            apply_filters=True, configure_filters=True
         )
-        manager.filter_downloaded_models.assert_called_once_with()
+        manager.filter_downloaded_models.assert_not_called()
+        manager.setup_downloaded_filters.assert_not_called()
         manager.load_downloaded_models.assert_not_called()
         main.right_panel.setCurrentWidget.assert_not_called()
 

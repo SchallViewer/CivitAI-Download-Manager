@@ -125,6 +125,9 @@ class DownloadedShowInFolderTests(unittest.TestCase):
 
         manager = DownloadedManager.__new__(DownloadedManager)
         manager.main_window = main
+        main._left_agg_downloaded = {}
+        main._left_agg_downloaded_revision = None
+        manager._downloaded_db_change_token = lambda: None
         manager.load_downloaded_models_left(apply_filters=False)
 
         self.assertIsNone(main._last_downloaded_file_path)
