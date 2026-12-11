@@ -62,10 +62,15 @@ class ImageLoaderThread(QThread):
             print(f"Error loading image: {e}")
 
 
+def is_pickle_tensor_file(file_info):
+    name = str(file_info.get('name') or '').lower()
+    return name.endswith(('.pt', '.pth'))
+
+
 class FileSelectionDialog(QDialog):
     """
     Dialog to select one or more files to download for a model version.
-    If any .safetensors exists, .pt/.pth files are hidden by default.
+    PickleTensor (.pt/.pth) files are never selectable.
     """
     def __init__(self, parent, version_files):
         super().__init__(parent)
@@ -78,32 +83,18 @@ class FileSelectionDialog(QDialog):
         layout.addWidget(info)
 
         self.checkboxes = []
-        # Prefer safe files; if any .safetensors exist, hide .pt/.pth from selection
-        has_safetensors = any(((f.get('name') or '').lower().endswith('.safetensors') and f.get('type') == 'Model') for f in (version_files or []))
         for f in (version_files or []):
             if not isinstance(f, dict) or f.get('type') != 'Model':
                 continue
             name = f.get('name') or ''
             lname = name.lower()
-            if has_safetensors and (lname.endswith('.pt') or lname.endswith('.pth')):
+            if is_pickle_tensor_file(f):
                 continue
             cb = QCheckBox(name if name else 'Model file')
             cb.setChecked(lname.endswith('.safetensors'))
             cb.file_ref = f
             layout.addWidget(cb)
             self.checkboxes.append(cb)
-
-        if not self.checkboxes:
-            # Fallback: show all Model files if filtering removed everything
-            for f in (version_files or []):
-                if not isinstance(f, dict) or f.get('type') != 'Model':
-                    continue
-                name = f.get('name') or ''
-                cb = QCheckBox(name if name else 'Model file')
-                cb.setChecked(False)
-                cb.file_ref = f
-                layout.addWidget(cb)
-                self.checkboxes.append(cb)
 
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         buttons.accepted.connect(self.accept)
