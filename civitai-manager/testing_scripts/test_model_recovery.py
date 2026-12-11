@@ -6,12 +6,12 @@ from urllib.parse import parse_qs, urlparse
 from unittest.mock import Mock, patch
 
 from PIL import Image
-from PyQt5.QtWidgets import QApplication
+from PyQt5.QtWidgets import QApplication, QPushButton
 import requests
 
 from api import CivitaiAPI
 from database import DatabaseManager
-from model_recovery import MAX_IMAGE_AREA, RecoveryWorker
+from model_recovery import MAX_IMAGE_AREA, RecoveryResultsDialog, RecoveryWorker
 from ui_helpers import ImageLoaderThread
 
 
@@ -233,6 +233,22 @@ class RecoveryImageTests(unittest.TestCase):
             self.assertEqual(image_paths, [expected_path])
             with Image.open(expected_path) as recovered:
                 self.assertLessEqual(recovered.width * recovered.height, MAX_IMAGE_AREA)
+
+
+class RecoveryResultsDialogTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_successful_recovery_has_no_post_commit_rollback_button(self):
+        dialog = RecoveryResultsDialog({"success": True, "successful": 1})
+        try:
+            button_labels = [
+                button.text() for button in dialog.findChildren(QPushButton)
+            ]
+            self.assertFalse(any("Rollback" in label for label in button_labels))
+        finally:
+            dialog.close()
 
 
 class ImageLoaderTests(unittest.TestCase):

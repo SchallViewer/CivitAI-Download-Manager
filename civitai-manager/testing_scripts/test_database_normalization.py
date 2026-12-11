@@ -2,6 +2,7 @@ from contextlib import redirect_stdout
 from io import StringIO
 import os
 import sqlite3
+import threading
 import tempfile
 import unittest
 
@@ -236,6 +237,45 @@ class DatabaseNormalizationTests(unittest.TestCase):
         ).fetchone()
         self.assertEqual(file_row, (600, "ABC123", "/tmp/new-model.safetensors"))
         self.assertEqual(db.conn.execute("PRAGMA foreign_key_check").fetchall(), [])
+
+    def test_transaction_lock_prevents_concurrent_download_commit_from_rollback(self):
+        self.db = DatabaseManager(self.db_path)
+        db = self.db
+        self.assertTrue(db.begin_transaction())
+        entered = threading.Event()
+        completed = threading.Event()
+        result = []
+
+        def record_download():
+            entered.set()
+            try:
+                result.append(db.record_download(
+                    {"id": 800, "name": "Concurrent model", "type": "LORA"},
+                    {"id": 900, "name": "Concurrent version"},
+                    "concurrent.safetensors",
+                    1,
+                ))
+            finally:
+                completed.set()
+
+        worker = threading.Thread(target=record_download)
+        worker.start()
+        self.assertTrue(entered.wait(2))
+        self.assertFalse(completed.wait(0.1))
+        self.assertTrue(db.rollback_transaction())
+        self.assertTrue(completed.wait(2))
+        worker.join(timeout=2)
+
+        self.assertFalse(worker.is_alive())
+        self.assertEqual(result, [True])
+        self.assertTrue(db.has_download_record(800, 900))
+
+    def test_rollback_after_commit_returns_false(self):
+        self.db = DatabaseManager(self.db_path)
+
+        self.assertTrue(self.db.begin_transaction())
+        self.assertTrue(self.db.commit_transaction())
+        self.assertFalse(self.db.rollback_transaction())
 
     def test_downloaded_models_use_normalized_name_and_only_completed_rows(self):
         self.db = DatabaseManager(self.db_path)
