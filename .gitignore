@@ -228,7 +228,7 @@ dbmap.sqlite
 .clinerules/
 .cursor/
 AGENTS.md
-
+!test_response_querybyhash.json
 # Marimo
 marimo/_static/
 marimo/_lsp/
