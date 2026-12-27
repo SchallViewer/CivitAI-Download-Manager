@@ -21,7 +21,9 @@ Everything is saved and being saved locally. The API Key is saved using **Window
 - Sends model downloads to queue.
 - Keeps tracking of download progress.
 - Downloads low-res images for model previews locally.
-- Adds tags depeding of type of model
+- Adds tags depeding of type of model.
+- Edit you Model names.
+- Add showcase images for each model.
 
 ### Downloaded Model Explorer
 - Saves metadata into Sqlite3 database.

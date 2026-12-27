@@ -226,7 +226,9 @@ backup*/
 dbmap.sqlite
 .windsurf/
 .clinerules/
+.opencode/
 .cursor/
+.claude/
 AGENTS.md
 !test_response_querybyhash.json
 # Marimo
