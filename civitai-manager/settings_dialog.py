@@ -2,10 +2,11 @@
 from PyQt5.QtWidgets import (
     QDialog, QVBoxLayout, QFormLayout, QLineEdit, QPushButton,
     QDialogButtonBox, QHBoxLayout, QLabel,
-    QListWidget, QListWidgetItem, QWidget, QAbstractItemView
+    QWidget, QAbstractItemView, QTableWidget, QTableWidgetItem, QHeaderView,
+    QMessageBox
 )
 from PyQt5.QtGui import QIcon,QFont
-from constants import PRIMARY_COLOR, BACKGROUND_COLOR, TEXT_COLOR
+from constants import PRIMARY_COLOR, BACKGROUND_COLOR, TEXT_COLOR, BORDER_COLOR
 from model_path_settings_dialog import ModelPathSettingsDialog
 from api_key_dialog import ApiKeyDialog
 
@@ -128,91 +129,119 @@ class SettingsDialog(QDialog):
         self.refresh_model_paths_summary()
         layout.addLayout(download_layout)
         
-        # Tag Priority section
-        tag_section = QLabel("Filename Tag Priority & Aliases")
+        # Main tag section
+        tag_section = QLabel("Main Tag Priority & Aliases")
         tag_section.setFont(QFont("Segoe UI", 12, QFont.Bold))
         tag_section.setStyleSheet(f"color: {PRIMARY_COLOR.name()}; margin-top: 20px; margin-bottom: 10px;")
         layout.addWidget(tag_section)
 
         tag_layout = QVBoxLayout()
-        
-        # Instructions
-        instruction_label = QLabel("Set tag priority and their filename aliases. Tags are matched in order, and the alias is used in the filename.")
+        instruction_label = QLabel(
+            "Choose main-tag priority and the alias shown for each matching model tag."
+        )
         instruction_label.setWordWrap(True)
         instruction_label.setStyleSheet("color: #aaaaaa; font-size: 11px; margin-bottom: 10px;")
         tag_layout.addWidget(instruction_label)
-        
-        # Two-column layout for priority tags and aliases
-        lists_layout = QHBoxLayout()
-        
-        # Priority Tags column
-        priority_column = QVBoxLayout()
-        priority_column.addWidget(QLabel("Tag Priority (drag to reorder)"))
-        self.priority_list = QListWidget()
-        self.priority_list.setSelectionMode(QAbstractItemView.SingleSelection)
-        self.priority_list.setDragEnabled(True)
-        self.priority_list.setDragDropMode(QAbstractItemView.InternalMove)
-        self.priority_list.setStyleSheet("QListWidget { background:#2a2a2a; border:1px solid #444; } QListWidget::item { padding:4px; }")
-        self.priority_list.itemSelectionChanged.connect(self.sync_selection_to_aliases)
-        priority_column.addWidget(self.priority_list)
-        
-        # Aliases column
-        aliases_column = QVBoxLayout()
-        aliases_column.addWidget(QLabel("Filename Aliases"))
-        self.aliases_list = QListWidget()
-        self.aliases_list.setSelectionMode(QAbstractItemView.SingleSelection)
-        self.aliases_list.setDragEnabled(True)
-        self.aliases_list.setDragDropMode(QAbstractItemView.InternalMove)
-        self.aliases_list.setStyleSheet("QListWidget { background:#2a2a2a; border:1px solid #444; } QListWidget::item { padding:4px; }")
-        self.aliases_list.itemSelectionChanged.connect(self.sync_selection_to_priority)
-        aliases_column.addWidget(self.aliases_list)
-        
-        lists_layout.addLayout(priority_column)
-        lists_layout.addLayout(aliases_column)
-        tag_layout.addLayout(lists_layout)
-        
-        # populate from settings
-        pri_raw = self.settings_manager.get("priority_tags", "") or ""
-        ali_raw = self.settings_manager.get("tag_aliases", "") or ""
-        priority_tags = [t.strip() for t in pri_raw.split(',') if t.strip()]
-        alias_tags = [t.strip() for t in ali_raw.split(',') if t.strip()]
-        
-        # Ensure both lists have same length, pad with defaults if needed
-        while len(alias_tags) < len(priority_tags):
-            alias_tags.append(priority_tags[len(alias_tags)])
-        while len(priority_tags) < len(alias_tags):
-            priority_tags.append(alias_tags[len(priority_tags)])
-            
-        for tag in priority_tags:
-            self.priority_list.addItem(QListWidgetItem(tag))
-        for alias in alias_tags:
-            self.aliases_list.addItem(QListWidgetItem(alias))
-        
-        # Control buttons
+
+        self.main_tag_alias_table = QTableWidget(0, 2)
+        self.main_tag_alias_table.setHorizontalHeaderLabels(
+            ["Priority tag", "Main tag alias"]
+        )
+        self.main_tag_alias_table.horizontalHeader().setSectionResizeMode(
+            QHeaderView.Stretch
+        )
+        self.main_tag_alias_table.setSelectionBehavior(
+            QAbstractItemView.SelectRows
+        )
+        self.main_tag_alias_table.setSelectionMode(
+            QAbstractItemView.SingleSelection
+        )
+        self.main_tag_alias_table.setEditTriggers(
+            QAbstractItemView.DoubleClicked
+            | QAbstractItemView.EditKeyPressed
+            | QAbstractItemView.SelectedClicked
+        )
+        self.main_tag_alias_table.setStyleSheet(f"""
+            QTableWidget {{
+                background-color: {BACKGROUND_COLOR.name()};
+                color: {TEXT_COLOR.name()};
+                gridline-color: {BORDER_COLOR.name()};
+                border: 1px solid {BORDER_COLOR.name()};
+            }}
+            QTableWidget::item:selected {{
+                background-color: {PRIMARY_COLOR.name()};
+                color: white;
+            }}
+            QHeaderView::section {{
+                background-color: {PRIMARY_COLOR.name()};
+                color: white;
+                padding: 4px;
+                border: none;
+            }}
+            QTableCornerButton::section {{
+                background-color: {PRIMARY_COLOR.name()};
+                border: none;
+            }}
+        """)
+        for row in self.settings_manager.get("main_tag_aliases", []) or []:
+            if isinstance(row, dict):
+                self._add_main_tag_alias_row(
+                    row.get("tag", ""), row.get("alias", "")
+                )
+        tag_layout.addWidget(self.main_tag_alias_table)
+
         btn_row = QHBoxLayout()
         self.add_tag_input = QLineEdit()
-        self.add_tag_input.setPlaceholderText("Add tag")
+        self.add_tag_input.setPlaceholderText("Tag")
         self.add_alias_input = QLineEdit()
         self.add_alias_input.setPlaceholderText("Add alias")
-        self.add_btn = QPushButton("Add Both")
-        self.add_btn.clicked.connect(self.add_priority_tag)
-        self.edit_btn = QPushButton("Edit Selected")
-        self.edit_btn.clicked.connect(self.edit_priority_tag)
-        self.rem_btn = QPushButton("Remove Selected")
-        self.rem_btn.clicked.connect(self.remove_priority_tag)
-        
-        # Store original button styles
-        self.normal_button_style = f"QPushButton {{ background-color: {PRIMARY_COLOR.name()}; color:white; border-radius:4px; padding:4px 10px;}}"
-        self.edit_mode_style = "QPushButton { background-color: #ff8c00; color:white; border-radius:4px; padding:4px 10px;}"  # Orange
-        
-        for b in (self.add_btn, self.edit_btn, self.rem_btn):
-            b.setStyleSheet(self.normal_button_style)
-        
+        self.add_btn = QPushButton("Add")
+        self.add_btn.clicked.connect(self.add_main_tag_alias)
+        self.rem_btn = QPushButton("Remove")
+        self.rem_btn.clicked.connect(self.remove_main_tag_alias)
+        self.up_btn = QPushButton("Move Up")
+        self.up_btn.clicked.connect(lambda: self.move_main_tag_alias(-1))
+        self.down_btn = QPushButton("Move Down")
+        self.down_btn.clicked.connect(lambda: self.move_main_tag_alias(1))
+
+        for line_edit in (self.add_tag_input, self.add_alias_input):
+            line_edit.setStyleSheet(f"""
+                QLineEdit {{
+                    background-color: {BACKGROUND_COLOR.name()};
+                    color: {TEXT_COLOR.name()};
+                    border: 1px solid {BORDER_COLOR.name()};
+                    border-radius: 4px;
+                    padding: 6px;
+                }}
+                QLineEdit:focus {{
+                    border: 1px solid {PRIMARY_COLOR.name()};
+                }}
+            """)
+
+        control_button_style = f"""
+            QPushButton {{
+                background-color: {PRIMARY_COLOR.name()};
+                color: white;
+                padding: 6px 10px;
+                border-radius: 4px;
+            }}
+            QPushButton:hover {{
+                background-color: #9575cd;
+            }}
+            QPushButton:disabled {{
+                background-color: #555555;
+                color: #bcbcbc;
+            }}
+        """
+        for button in (self.add_btn, self.rem_btn, self.up_btn, self.down_btn):
+            button.setStyleSheet(control_button_style)
+
         btn_row.addWidget(self.add_tag_input)
         btn_row.addWidget(self.add_alias_input)
         btn_row.addWidget(self.add_btn)
-        btn_row.addWidget(self.edit_btn)
         btn_row.addWidget(self.rem_btn)
+        btn_row.addWidget(self.up_btn)
+        btn_row.addWidget(self.down_btn)
         tag_layout.addLayout(btn_row)
         layout.addLayout(tag_layout)
 
@@ -377,132 +406,80 @@ Do you want to start the model recovery process?
         # If user clicked No, do nothing and stay in settings dialog
     
     def save_settings(self):
+        main_tag_aliases = []
+        seen_tags = set()
+        for row in range(self.main_tag_alias_table.rowCount()):
+            tag = self.main_tag_alias_table.item(row, 0)
+            alias = self.main_tag_alias_table.item(row, 1)
+            tag_text = tag.text().strip() if tag else ""
+            alias_text = alias.text().strip() if alias else ""
+            if not tag_text:
+                QMessageBox.warning(
+                    self, "Invalid tag", "Priority tags cannot be blank."
+                )
+                return
+            if tag_text.lower() in seen_tags:
+                QMessageBox.warning(
+                    self, "Duplicate tag", f"Priority tag '{tag_text}' appears more than once."
+                )
+                return
+            seen_tags.add(tag_text.lower())
+            main_tag_aliases.append({
+                "tag": tag_text,
+                "alias": alias_text or tag_text,
+            })
         self.settings_manager.set_model_download_paths(self.model_download_paths)
-    # popular period removed
-        # priority tags and aliases
-        tags = []
-        aliases = []
-        for i in range(self.priority_list.count()):
-            t = self.priority_list.item(i).text().strip()
-            if t and t not in tags:
-                tags.append(t)
-        for i in range(self.aliases_list.count()):
-            a = self.aliases_list.item(i).text().strip()
-            if a:
-                aliases.append(a)
-        
-        # Ensure both lists have same length
-        while len(aliases) < len(tags):
-            aliases.append(tags[len(aliases)])
-        while len(tags) < len(aliases):
-            tags.append(aliases[len(tags)])
-            
-        self.settings_manager.set("priority_tags", ",".join(tags))
-        self.settings_manager.set("tag_aliases", ",".join(aliases))
-    # images folder is fixed to workspace/images; no user setting
+        # popular period removed
+        self.settings_manager.set("main_tag_aliases", main_tag_aliases)
+        # images folder is fixed to workspace/images; no user setting
         self.accept()
 
-    def edit_priority_tag(self):
-        """Edit the selected tag/alias pair or cancel edit mode"""
-        # Check if we're already in edit mode - if so, cancel it
-        if hasattr(self, '_editing_row') and self._editing_row >= 0:
-            self.cancel_edit_mode()
-            return
-        
-        row = self.priority_list.currentRow()
-        if row < 0:
-            return
-            
-        # Get current values
-        current_tag = self.priority_list.item(row).text()
-        current_alias = self.aliases_list.item(row).text() if row < self.aliases_list.count() else current_tag
-        
-        # Pre-fill input fields with current values
-        self.add_tag_input.setText(current_tag)
-        self.add_alias_input.setText(current_alias)
-        
-        # Enter edit mode
-        self._editing_row = row
-        self.enter_edit_mode()
-    
-    def enter_edit_mode(self):
-        """Visual feedback for entering edit mode"""
-        self.edit_btn.setText("Cancel Edit")
-        self.edit_btn.setStyleSheet(self.edit_mode_style)
-        self.add_btn.setText("Complete Edit")
-        self.add_btn.setStyleSheet(self.edit_mode_style)
-    
-    def cancel_edit_mode(self):
-        """Cancel edit mode and restore normal state"""
-        if hasattr(self, '_editing_row'):
-            del self._editing_row
-        self.add_tag_input.clear()
-        self.add_alias_input.clear()
-        self.exit_edit_mode()
-    
-    def exit_edit_mode(self):
-        """Visual feedback for exiting edit mode"""
-        self.edit_btn.setText("Edit Selected")
-        self.edit_btn.setStyleSheet(self.normal_button_style)
-        self.add_btn.setText("Add Both")
-        self.add_btn.setStyleSheet(self.normal_button_style)
-    
-    def add_priority_tag(self):
+    def _add_main_tag_alias_row(self, tag, alias):
+        row = self.main_tag_alias_table.rowCount()
+        self.main_tag_alias_table.insertRow(row)
+        self.main_tag_alias_table.setItem(
+            row, 0, QTableWidgetItem(str(tag or ""))
+        )
+        self.main_tag_alias_table.setItem(
+            row, 1, QTableWidgetItem(str(alias or ""))
+        )
+
+    def add_main_tag_alias(self):
         tag_txt = self.add_tag_input.text().strip()
         alias_txt = self.add_alias_input.text().strip()
-        
         if not tag_txt:
             return
-        
-        # Use tag as alias if no alias provided
-        if not alias_txt:
-            alias_txt = tag_txt
-        
-        # Check if we're in editing mode
-        if hasattr(self, '_editing_row') and self._editing_row >= 0:
-            row = self._editing_row
-            # Update existing items
-            self.priority_list.item(row).setText(tag_txt)
-            if row < self.aliases_list.count():
-                self.aliases_list.item(row).setText(alias_txt)
-            else:
-                # Add alias if it doesn't exist
-                self.aliases_list.addItem(QListWidgetItem(alias_txt))
-            
-            # Clear editing mode and restore normal UI
-            del self._editing_row
-            self.exit_edit_mode()
-        else:
-            # Adding new items - check for duplicates
-            existing = [self.priority_list.item(i).text() for i in range(self.priority_list.count())]
-            if tag_txt in existing:
-                self.add_tag_input.clear()
-                self.add_alias_input.clear()
-                return
-                
-            self.priority_list.addItem(QListWidgetItem(tag_txt))
-            self.aliases_list.addItem(QListWidgetItem(alias_txt))
-        
+        existing = {
+            self.main_tag_alias_table.item(row, 0).text().strip().lower()
+            for row in range(self.main_tag_alias_table.rowCount())
+            if self.main_tag_alias_table.item(row, 0)
+        }
+        if tag_txt.lower() in existing:
+            QMessageBox.warning(
+                self, "Duplicate tag", f"Priority tag '{tag_txt}' already exists."
+            )
+            return
+        self._add_main_tag_alias_row(tag_txt, alias_txt or tag_txt)
         self.add_tag_input.clear()
         self.add_alias_input.clear()
 
-    def remove_priority_tag(self):
-        row = self.priority_list.currentRow()
+    def remove_main_tag_alias(self):
+        row = self.main_tag_alias_table.currentRow()
         if row >= 0:
-            # Remove from both lists
-            priority_item = self.priority_list.takeItem(row)
-            alias_item = self.aliases_list.takeItem(row)
-            del priority_item
-            del alias_item
-    
-    def sync_selection_to_aliases(self):
-        """Sync selection from priority list to aliases list"""
-        current_row = self.priority_list.currentRow()
-        if current_row >= 0 and current_row < self.aliases_list.count():
-            self.aliases_list.setCurrentRow(current_row)
-    
-    def sync_selection_to_priority(self):
-        """Sync selection from aliases list to priority list"""
-        current_row = self.aliases_list.currentRow()
-        if current_row >= 0 and current_row < self.priority_list.count():
-            self.priority_list.setCurrentRow(current_row)
+            self.main_tag_alias_table.removeRow(row)
+
+    def move_main_tag_alias(self, offset):
+        table = self.main_tag_alias_table
+        row = table.currentRow()
+        target = row + offset
+        if row < 0 or target < 0 or target >= table.rowCount():
+            return
+        values = [
+            table.item(row, column).text() if table.item(row, column) else ""
+            for column in range(table.columnCount())
+        ]
+        table.removeRow(row)
+        table.insertRow(target)
+        for column, value in enumerate(values):
+            table.setItem(target, column, QTableWidgetItem(value))
+        table.selectRow(target)

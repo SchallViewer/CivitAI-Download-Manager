@@ -33,6 +33,7 @@ CARD_BACKGROUND = QColor("#1e1e1e")  # Card background
 TEXT_COLOR = QColor("#e0e0e0")  # Primary text
 SECONDARY_TEXT = QColor("#9e9e9e")  # Secondary text
 ACCENT_COLOR = QColor("#ff4081")  # Pink accent
+BORDER_COLOR = QColor("#444")
 
 API_BASE_URL = "https://civitai.com/api/v1"
 MAX_CONCURRENT_DOWNLOADS = 3

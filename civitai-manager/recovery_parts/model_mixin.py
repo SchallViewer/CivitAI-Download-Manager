@@ -44,34 +44,9 @@ class RecoveryModelMixin:
             if not names:
                 return None
                 
-            # Get user-configured priority tags from settings
-            try:
-                if self.settings_manager:
-                    pri_raw = self.settings_manager.get('priority_tags', '') or ''
-                    priority = [p.strip().lower() for p in pri_raw.split(',') if p.strip()]
-                    if not priority:
-                        priority = ['meme','concept','character','style','clothing','pose']
-                else:
-                    priority = ['meme','concept','character','style','clothing','pose']
-            except Exception:
-                priority = ['meme','concept','character','style','clothing','pose']
-                
-            # Create case-insensitive mapping while preserving original casing
-            lower_map = {n.lower(): n for n in names}
-            
-            # Find the first priority tag that exists in the model
-            chosen = None
-            for p in priority:
-                if p in lower_map:
-                    chosen = lower_map[p]
-                    break
-                    
-            # Fallback to first tag if no priority tag matches
-            if not chosen and names:
-                chosen = names[0]
-                
-            print(f"[DEBUG] Tag selection - Available tags: {names}, Priority order: {priority}, Chosen: {chosen}")
-            return chosen
+            if self.settings_manager:
+                return self.settings_manager.select_main_tag(names)
+            return names[0]
             
         except Exception as e:
             print(f"[DEBUG] Error determining primary tag: {e}")

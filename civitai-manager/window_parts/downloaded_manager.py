@@ -213,7 +213,7 @@ class DownloadedManager:
             # Collect unique main tags from downloaded models
             main_tags = set()
             for item in models:
-                main_tag = item.get('main_tag')
+                main_tag = self._resolve_main_tag_alias(item.get('main_tag'))
                 if main_tag and main_tag.strip():
                     main_tags.add(main_tag.strip())
             
@@ -226,6 +226,12 @@ class DownloadedManager:
             # Fallback to all MainTag enum values if there's an error
             from constants import MainTag
             return [tag.value for tag in MainTag]
+
+    def _resolve_main_tag_alias(self, tag):
+        settings_manager = getattr(self.main_window, "settings_manager", None)
+        if settings_manager and tag:
+            return settings_manager.resolve_main_tag(tag)
+        return tag
     
     @_log_errors()
     def restore_search_filters(self):
@@ -287,6 +293,10 @@ class DownloadedManager:
             self._reload_downloaded_after_worker = True
             return
 
+        for model in aggregated.values():
+            model["main_tag"] = self._resolve_main_tag_alias(
+                model.get("main_tag")
+            )
         self.main_window._left_agg_downloaded = aggregated
         self.main_window._left_agg_downloaded_revision = revision
         self._finish_downloaded_models_load()
@@ -356,6 +366,10 @@ class DownloadedManager:
             getattr(main, 'db_manager', None), 'get_model_versions', None
         )
         aggregated = aggregate_downloaded(models, get_versions)
+        for model in aggregated.values():
+            model["main_tag"] = self._resolve_main_tag_alias(
+                model.get("main_tag")
+            )
         
         selected_types = (
             None if main.model_type_combo.is_all_selected()

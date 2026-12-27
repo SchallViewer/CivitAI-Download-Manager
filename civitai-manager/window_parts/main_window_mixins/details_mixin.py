@@ -171,12 +171,13 @@ class DetailsMixin:
                 raise RuntimeError(error or "Main tag could not be saved.")
             tags = self.db_manager.get_model_tags(model_id)
             main_tag = tags[0]
+            display_main_tag = self.settings_manager.resolve_main_tag(main_tag)
             self.current_model["tags"] = tags
-            self.current_model["main_tag"] = main_tag
-            self._current_primary_tag = main_tag
-            self.model_primary_tag_label.setText(main_tag)
+            self.current_model["main_tag"] = display_main_tag
+            self._current_primary_tag = display_main_tag
+            self.model_primary_tag_label.setText(display_main_tag)
             self.model_primary_tag_label.setVisible(True)
-            self._refresh_model_cards(main_tag=main_tag, tags=tags)
+            self._refresh_model_cards(main_tag=display_main_tag, tags=tags)
             if self._is_downloaded_detail() and getattr(self, "downloaded_manager", None):
                 self.downloaded_manager.setup_downloaded_filters()
                 self.downloaded_manager.filter_downloaded_models()
@@ -434,26 +435,21 @@ class DetailsMixin:
                         n = str(t or '')
                     if n:
                         names.append(n)
-                try:
-                    if hasattr(self, 'settings_manager'):
-                        pri_raw = self.settings_manager.get('priority_tags', '') or ''
-                        priority = [p.strip().lower() for p in pri_raw.split(',') if p.strip()]
-                        if not priority:
-                            priority = ['meme', 'concept', 'character', 'style', 'clothing', 'pose']
+                if hasattr(self, 'settings_manager'):
+                    if primary_tag:
+                        primary_tag = self.settings_manager.resolve_main_tag(
+                            primary_tag
+                        )
                     else:
-                        priority = ['meme', 'concept', 'character', 'style', 'clothing', 'pose']
-                except Exception:
-                    priority = ['meme', 'concept', 'character', 'style', 'clothing', 'pose']
-                if not primary_tag:
-                    lower_map = {n.lower(): n for n in names}
-                    chosen = None
-                    for p in priority:
-                        if p in lower_map:
-                            chosen = lower_map[p]
-                            break
-                    if not chosen and names:
-                        chosen = names[0]
-                    primary_tag = chosen or ''
+                        primary_tag = (
+                            self.settings_manager.select_main_tag(names) or ''
+                        )
+                elif not primary_tag:
+                    primary_tag = names[0] if names else ''
+            elif primary_tag and hasattr(self, 'settings_manager'):
+                primary_tag = self.settings_manager.resolve_main_tag(
+                    primary_tag
+                )
             self._current_primary_tag = primary_tag
             try:
                 self.model_primary_tag_label.setText(primary_tag)
@@ -1026,6 +1022,7 @@ class DetailsMixin:
             model_id = self.current_model.get('id')
             if model_id:
                 # Changed to open on 'civitai.red' instead of 'civitai.com' after new release platform that includes sfw and nsfw models
+                # Although, the user would need an account to 
                 url = f"https://civitai.red/models/{model_id}"
                 QDesktopServices.openUrl(QUrl(url))
 

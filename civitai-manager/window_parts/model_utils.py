@@ -1,6 +1,7 @@
 # model_utils.py - Utility functions for model data processing
 import re
 import json
+import os
 from typing import Dict, List, Any, Optional
 
 
@@ -193,3 +194,22 @@ class ModelDataUtils:
         s = s.rstrip('. ')
         # Limit length to reasonable size
         return s[:200]
+
+    @staticmethod
+    def build_download_filename(
+        model_name: str,
+        version_name: str,
+        source_name: str,
+        custom_tags=None,
+    ) -> str:
+        parts = [
+            ModelDataUtils.sanitize_filename(model_name),
+            ModelDataUtils.sanitize_filename(version_name),
+        ]
+        parts.extend(
+            ModelDataUtils.sanitize_filename(tag)
+            for tag in (custom_tags or [])
+            if str(tag or "").strip()
+        )
+        extension = os.path.splitext(os.path.basename(source_name or ""))[1]
+        return " - ".join(parts) + extension
