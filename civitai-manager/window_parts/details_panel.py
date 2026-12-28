@@ -3,13 +3,15 @@ import os
 
 from PyQt5.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QScrollArea, QGroupBox, QListWidget,
-    QListWidgetItem, QTextEdit, QPushButton, QLabel, QSizePolicy, QLineEdit
+    QListWidgetItem, QTextEdit, QPushButton, QLabel, QSizePolicy, QLineEdit,
+    QApplication
 )
 from PyQt5.QtGui import QFont, QPixmap, QIcon
 from PyQt5.QtCore import Qt, QSize, QUrl, pyqtSignal
 from PyQt5.QtGui import QDesktopServices
 
 from constants import PRIMARY_COLOR, SECONDARY_TEXT, BACKGROUND_COLOR, CARD_BACKGROUND, TEXT_COLOR
+from theme import set_variant, TOKENS
 from ui_helpers import ImageLoaderThread
 
 
@@ -147,7 +149,7 @@ class DetailsPanelBuilder:
 
         host.model_name = QLabel()
         host.model_name.setWordWrap(True)
-        host.model_name.setFont(QFont("Segoe UI", 16, QFont.Bold))
+        host.model_name.setFont(QFont("Segoe UI", 20, QFont.Bold))
         host.model_name.setStyleSheet(f"color: {PRIMARY_COLOR.name()};")
         host.model_name.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
         info_layout.addWidget(host.model_name)
@@ -323,22 +325,7 @@ class DetailsPanelBuilder:
 
         host.open_browser_btn = QPushButton("Open on Civitai")
         host.open_browser_btn.setFont(QFont("Segoe UI", 10))
-        host.open_browser_btn.setStyleSheet(
-            f"""
-            QPushButton {{
-                background-color: {CARD_BACKGROUND.name()};
-                color: {TEXT_COLOR.name()};
-                padding: 8px;
-                border-radius: 4px;
-                font-weight: bold;
-                border: 1px solid {PRIMARY_COLOR.name()};
-            }}
-            QPushButton:hover {{
-                background-color: {PRIMARY_COLOR.name()};
-                color: white;
-            }}
-            """
-        )
+        set_variant(host.open_browser_btn, "secondary")
         host.open_browser_btn.setFixedHeight(35)
         host.open_browser_btn.clicked.connect(host.open_model_in_browser)
         info_layout.addWidget(host.open_browser_btn)
@@ -346,26 +333,8 @@ class DetailsPanelBuilder:
         # Show in folder button (visible only in Downloaded Explorer context)
         host.show_in_folder_btn = QPushButton("Show in Folder")
         host.show_in_folder_btn.setFont(QFont("Segoe UI", 10))
-        host.show_in_folder_btn.setStyleSheet(
-            f"""
-            QPushButton {{
-                background-color: {CARD_BACKGROUND.name()};
-                color: {TEXT_COLOR.name()};
-                padding: 8px;
-                border-radius: 4px;
-                font-weight: bold;
-                border: 1px solid {PRIMARY_COLOR.name()};
-            }}
-            QPushButton:hover {{
-                background-color: {PRIMARY_COLOR.name()};
-                color: white;
-            }}
-            QPushButton:disabled {{
-                background-color: #555;
-                color: #888;
-            }}
-            """
-        )
+        set_variant(host.show_in_folder_btn, "secondary")
+        host.show_in_folder_btn.setToolTip("No downloaded file is available")
         host.show_in_folder_btn.setFixedHeight(35)
         host.show_in_folder_btn.setEnabled(False)
         host.show_in_folder_btn.setVisible(False)
@@ -379,24 +348,7 @@ class DetailsPanelBuilder:
         host.delete_version_btn = QPushButton("Delete Selected Version")
         host.delete_version_btn.setFont(QFont("Segoe UI", 9, QFont.Bold))
         host.delete_version_btn.setToolTip("Delete the currently selected model version (keeps history as 'Deleted')")
-        host.delete_version_btn.setStyleSheet(
-            """
-            QPushButton {
-                background-color: #8b0000; /* dark red */
-                color: white;
-                padding: 6px;
-                border-radius: 4px;
-                font-weight: bold;
-            }
-            QPushButton:hover {
-                background-color: #b71c1c;
-            }
-            QPushButton:disabled {
-                background-color: #552222;
-                color: #999;
-            }
-            """
-        )
+        set_variant(host.delete_version_btn, "danger")
         host.delete_version_btn.setFixedHeight(32)
         host.delete_version_btn.setEnabled(False)
         host.delete_version_btn.setVisible(False)
@@ -456,7 +408,7 @@ class DetailsPanelBuilder:
 
         host.trigger_words = QTextEdit()
         host.trigger_words.setReadOnly(True)
-        host.trigger_words.setFont(QFont("Consolas", 10))
+        host.trigger_words.setFont(QFont(TOKENS.font_mono, 10))
         host.trigger_words.setStyleSheet(
             f"""
             QTextEdit {{
@@ -472,6 +424,15 @@ class DetailsPanelBuilder:
             "Trigger words will appear here when a version is selected"
         )
         version_layout.addWidget(host.trigger_words)
+
+        host.copy_trigger_words_btn = QPushButton("Copy Trigger Words")
+        set_variant(host.copy_trigger_words_btn, "secondary")
+        host.copy_trigger_words_btn.clicked.connect(
+            lambda: QApplication.clipboard().setText(host.trigger_words.toPlainText())
+        )
+        host.copy_trigger_words_btn.setEnabled(False)
+        host.copy_trigger_words_btn.setToolTip("Select a version to copy its trigger words")
+        version_layout.addWidget(host.copy_trigger_words_btn)
 
         host.security_warning_label = QLabel()
         host.security_warning_label.setWordWrap(True)
@@ -491,24 +452,7 @@ class DetailsPanelBuilder:
 
         host.download_btn = QPushButton("Download Selected Version")
         host.download_btn.setFont(QFont("Segoe UI", 12, QFont.Bold))
-        host.download_btn.setStyleSheet(
-            f"""
-            QPushButton {{
-                background-color: {PRIMARY_COLOR.name()};
-                color: white;
-                padding: 12px;
-                border-radius: 6px;
-                font-weight: bold;
-            }}
-            QPushButton:hover {{
-                background-color: #9575cd;
-            }}
-            QPushButton:disabled {{
-                background-color: #555;
-                color: #888;
-            }}
-            """
-        )
+        set_variant(host.download_btn, "primary")
         host.download_btn.setFixedHeight(45)
         host.download_btn.setEnabled(False)
         host.download_btn.clicked.connect(host.download_selected_version)

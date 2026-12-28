@@ -9,6 +9,7 @@ from PyQt5.QtGui import QIcon,QFont
 from constants import PRIMARY_COLOR, BACKGROUND_COLOR, TEXT_COLOR, BORDER_COLOR
 from model_path_settings_dialog import ModelPathSettingsDialog
 from api_key_dialog import ApiKeyDialog
+from theme import set_variant
 
 
 class SettingsDialog(QDialog):
@@ -59,17 +60,7 @@ class SettingsDialog(QDialog):
 
         self.manage_api_key_button = QPushButton("Manage API Key")
         self.manage_api_key_button.clicked.connect(self.open_api_key_dialog)
-        self.manage_api_key_button.setStyleSheet(f"""
-            QPushButton {{
-                background-color: {PRIMARY_COLOR.name()};
-                color: white;
-                padding: 6px;
-                border-radius: 4px;
-            }}
-            QPushButton:hover {{
-                background-color: #9575cd;
-            }}
-        """)
+        set_variant(self.manage_api_key_button, "secondary")
         api_row.addWidget(self.manage_api_key_button)
         api_layout.addRow("API Key:", api_row)
 
@@ -106,17 +97,7 @@ class SettingsDialog(QDialog):
         self.model_paths_button = QPushButton("...")
         self.model_paths_button.setToolTip("Open per-model download folder settings")
         self.model_paths_button.clicked.connect(self.open_model_path_settings)
-        self.model_paths_button.setStyleSheet(f"""
-            QPushButton {{
-                background-color: {PRIMARY_COLOR.name()};
-                color: white;
-                padding: 6px;
-                border-radius: 4px;
-            }}
-            QPushButton:hover {{
-                background-color: #9575cd;
-            }}
-        """)
+        set_variant(self.model_paths_button, "secondary")
         label_row_layout.addWidget(self.model_paths_button)
         label_row_layout.addStretch()
 
@@ -234,7 +215,9 @@ class SettingsDialog(QDialog):
             }}
         """
         for button in (self.add_btn, self.rem_btn, self.up_btn, self.down_btn):
-            button.setStyleSheet(control_button_style)
+            set_variant(button, "secondary")
+            if button is self.rem_btn:
+                set_variant(button, "danger")
 
         btn_row.addWidget(self.add_tag_input)
         btn_row.addWidget(self.add_alias_input)
@@ -256,18 +239,7 @@ class SettingsDialog(QDialog):
         # History Management actions (single recovery button)
         history_layout = QHBoxLayout()
         recover_button = QPushButton("Recover Models Data")
-        recover_button.setStyleSheet(f"""
-            QPushButton {{
-                background-color: {PRIMARY_COLOR.name()};
-                color: white;
-                padding: 10px;
-                border-radius: 4px;
-                font-weight: bold;
-            }}
-            QPushButton:hover {{
-                background-color: #9575cd;
-            }}
-        """)
+        set_variant(recover_button, "secondary")
         # Placeholder: no logic yet, only UI wiring
         recover_button.clicked.connect(self.recover_models_data)
         history_layout.addWidget(recover_button)
@@ -286,6 +258,12 @@ class SettingsDialog(QDialog):
         """)
         button_box.accepted.connect(self.save_settings)
         button_box.rejected.connect(self.reject)
+        for button in button_box.buttons():
+            set_variant(
+                button,
+                "primary" if button_box.buttonRole(button) == QDialogButtonBox.AcceptRole
+                else "secondary",
+            )
         layout.addWidget(button_box)
     
     def open_model_path_settings(self):

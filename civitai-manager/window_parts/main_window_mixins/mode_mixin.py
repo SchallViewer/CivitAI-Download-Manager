@@ -1,4 +1,5 @@
 from constants import PRIMARY_COLOR, CARD_BACKGROUND
+from PyQt5.QtGui import QFont
 
 
 class ModeMixin:
@@ -22,10 +23,15 @@ class ModeMixin:
         self._bump_ui_generation()
         self.current_left_view = self.MODE_SEARCH
         self.title_label.setText("Model Explorer")
+        self.title_label.setFont(QFont("Segoe UI", 20, QFont.Bold))
         self.title_container.setStyleSheet(
             f"background-color: {PRIMARY_COLOR.name()}; border-radius: 6px; padding: 10px;"
         )
         self.search_input.setPlaceholderText("Search models...")
+        if hasattr(self, 'model_id_container'):
+            self.model_id_container.setVisible(True)
+        if hasattr(self, 'search_action'):
+            self.search_action.setChecked(True)
         self._apply_detail_controls_for_mode()
 
     def enter_downloaded_mode(self):
@@ -39,10 +45,15 @@ class ModeMixin:
         self._bump_ui_generation()
         self.current_left_view = self.MODE_DOWNLOADED
         self.title_label.setText("Downloaded Models")
+        self.title_label.setFont(QFont("Segoe UI", 20, QFont.Bold))
         self.title_container.setStyleSheet(
             f"background-color: {CARD_BACKGROUND.name()}; border-radius: 6px; padding: 10px;"
         )
         self.search_input.setPlaceholderText("Filter downloaded models...")
+        if hasattr(self, 'model_id_container'):
+            self.model_id_container.setVisible(False)
+        if hasattr(self, 'downloaded_explorer_action'):
+            self.downloaded_explorer_action.setChecked(True)
         self._apply_detail_controls_for_mode()
 
     def _apply_detail_controls_for_mode(self):

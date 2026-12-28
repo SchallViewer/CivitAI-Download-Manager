@@ -1,5 +1,6 @@
 from enum import Enum
 from PyQt5.QtGui import QColor
+from theme import TOKENS
 
 class ModelType(Enum):
     CHECKPOINT = "Checkpoint"
@@ -26,12 +27,12 @@ class MainTag(Enum):
     FANTASY = "Fantasy"
 
 # Civitai color palette
-PRIMARY_COLOR = QColor("#7e57c2")  # Deep purple
-SECONDARY_COLOR = QColor("#03dac5")  # Teal
-BACKGROUND_COLOR = QColor("#121212")  # Dark background
-CARD_BACKGROUND = QColor("#1e1e1e")  # Card background
-TEXT_COLOR = QColor("#e0e0e0")  # Primary text
-SECONDARY_TEXT = QColor("#9e9e9e")  # Secondary text
+PRIMARY_COLOR = QColor(TOKENS.primary)
+SECONDARY_COLOR = QColor("#03dac5")
+BACKGROUND_COLOR = QColor(TOKENS.bg)
+CARD_BACKGROUND = QColor(TOKENS.surface)
+TEXT_COLOR = QColor(TOKENS.text)
+SECONDARY_TEXT = QColor(TOKENS.text_secondary)
 ACCENT_COLOR = QColor("#ff4081")  # Pink accent
 BORDER_COLOR = QColor("#444")
 

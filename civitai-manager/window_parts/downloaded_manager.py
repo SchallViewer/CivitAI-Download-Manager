@@ -766,10 +766,12 @@ class DownloadedManager:
             main.model_cards.append(card)
         else:
             card_index = grid_layout.count()
+            compute_columns = getattr(main, 'compute_columns', None)
+            columns = compute_columns() if callable(compute_columns) else 4
             grid_layout.addWidget(
                 card,
-                card_index // GRID_COLUMNS,
-                card_index % GRID_COLUMNS,
+                card_index // columns,
+                card_index % columns,
             )
 
     @_log_errors()

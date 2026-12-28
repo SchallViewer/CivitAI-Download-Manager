@@ -3,6 +3,7 @@ from PyQt5.QtWidgets import QWidget, QVBoxLayout, QLabel, QTreeWidget, QPushButt
 from PyQt5.QtGui import QFont
 from PyQt5.QtCore import Qt
 from constants import PRIMARY_COLOR, SECONDARY_TEXT, BACKGROUND_COLOR
+from theme import set_variant
 
 class HistoryPanelBuilder:
     def __init__(self, host):
@@ -16,7 +17,7 @@ class HistoryPanelBuilder:
         history_layout.setSpacing(20)
 
         title = QLabel("Download History")
-        title.setFont(QFont("Segoe UI", 16, QFont.Bold))
+        title.setFont(QFont("Segoe UI", 20, QFont.Bold))
         title.setStyleSheet(f"color: {PRIMARY_COLOR.name()};")
         history_layout.addWidget(title)
 
@@ -24,21 +25,7 @@ class HistoryPanelBuilder:
         top_btns = QHBoxLayout()
         self.host.back_to_details_from_history_btn = QPushButton("Back to Details")
         self.host.back_to_details_from_history_btn.setToolTip("Return to the last model details you viewed")
-        self.host.back_to_details_from_history_btn.setStyleSheet(f"""
-            QPushButton {{
-                background-color: #333;
-                color: #ddd;
-                padding: 6px 10px;
-                border-radius: 4px;
-            }}
-            QPushButton:hover {{
-                background-color: #444;
-            }}
-            QPushButton:disabled {{
-                color: #777;
-                background-color: #2a2a2a;
-            }}
-        """)
+        set_variant(self.host.back_to_details_from_history_btn, "secondary")
         self.host.back_to_details_from_history_btn.clicked.connect(self.host.back_to_last_details)
         self.host.back_to_details_from_history_btn.setEnabled(False)
         top_btns.addWidget(self.host.back_to_details_from_history_btn)
@@ -68,6 +55,15 @@ class HistoryPanelBuilder:
         host.history_tree.setColumnWidth(3, 150)
         host.history_tree.setColumnWidth(4, 80)
         host.history_tree.setColumnWidth(5, 100)
+        host.history_tree.setUniformRowHeights(True)
+        host.history_tree.setTextElideMode(Qt.ElideRight)
+        host.history_tree.header().setStretchLastSection(False)
+        host.history_tree.header().setSectionResizeMode(0, 2)
+        host.history_tree.header().setSectionResizeMode(1, 2)
+        host.history_tree.header().setSectionResizeMode(2, 2)
+        host.history_tree.header().setSectionResizeMode(3, 2)
+        host.history_tree.header().setSectionResizeMode(4, 2)
+        host.history_tree.header().setSectionResizeMode(5, 2)
         history_layout.addWidget(host.history_tree)
 
         host.hide_failed_checkbox = QPushButton("Hide failed/deleted downloads")
@@ -91,54 +87,18 @@ class HistoryPanelBuilder:
 
         btn_layout = QHBoxLayout()
         host.export_btn = QPushButton("Export History")
-        host.export_btn.setFont(QFont("Segoe UI", 10))
-        host.export_btn.setStyleSheet(f"""
-            QPushButton {{
-                background-color: {PRIMARY_COLOR.name()};
-                color: white;
-                padding: 8px;
-                border-radius: 4px;
-                font-weight: bold;
-            }}
-            QPushButton:hover {{
-                background-color: #9575cd;
-            }}
-        """)
+        set_variant(host.export_btn, "secondary")
         host.export_btn.clicked.connect(host.export_history)
         btn_layout.addWidget(host.export_btn)
 
         host.import_btn = QPushButton("Import History")
-        host.import_btn.setFont(QFont("Segoe UI", 10))
-        host.import_btn.setStyleSheet(f"""
-            QPushButton {{
-                background-color: #333;
-                color: #ddd;
-                padding: 8px;
-                border-radius: 4px;
-                font-weight: bold;
-            }}
-            QPushButton:hover {{
-                background-color: #444;
-            }}
-        """)
+        set_variant(host.import_btn, "secondary")
         host.import_btn.clicked.connect(host.import_history)
         btn_layout.addWidget(host.import_btn)
 
         # Refresh button to re-scan file existence / status
         host.refresh_history_btn = QPushButton("Refresh")
-        host.refresh_history_btn.setFont(QFont("Segoe UI", 10))
-        host.refresh_history_btn.setStyleSheet(f"""
-            QPushButton {{
-                background-color: #333;
-                color: #ddd;
-                padding: 8px;
-                border-radius: 4px;
-                font-weight: bold;
-            }}
-            QPushButton:hover {{
-                background-color: #444;
-            }}
-        """)
+        set_variant(host.refresh_history_btn, "secondary")
         host.refresh_history_btn.clicked.connect(host.refresh_download_history_status)
         btn_layout.addWidget(host.refresh_history_btn)
 

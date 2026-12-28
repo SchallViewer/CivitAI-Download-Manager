@@ -1,9 +1,10 @@
 # toolbar_builder.py
 import os
-from PyQt5.QtWidgets import QToolBar, QAction
+from PyQt5.QtWidgets import QToolBar, QAction, QActionGroup
 from PyQt5.QtGui import QIcon
 from PyQt5.QtCore import QSize
 from constants import PRIMARY_COLOR, BACKGROUND_COLOR
+from theme import TOKENS
 
 
 class ToolbarBuilder:
@@ -18,8 +19,22 @@ class ToolbarBuilder:
             f"""
             QToolBar {{
                 background-color: {BACKGROUND_COLOR.name()};
-                border-bottom: 1px solid {PRIMARY_COLOR.name()};
+                border-bottom: 1px solid {TOKENS.border};
                 padding: 5px;
+            }}
+            QToolButton {{
+                background: transparent;
+                border: none;
+                border-bottom: 3px solid transparent;
+                border-radius: 4px;
+                padding: 6px;
+            }}
+            QToolButton:hover {{
+                background: {TOKENS.surface_2};
+            }}
+            QToolButton:checked {{
+                background: {TOKENS.surface_2};
+                border-bottom: 3px solid {TOKENS.primary_text};
             }}
             """
         )
@@ -39,6 +54,18 @@ class ToolbarBuilder:
             host,
         )
         host.downloaded_explorer_action.setToolTip("Switch to Downloaded Model Explorer")
+
+        view_actions = QActionGroup(host)
+        view_actions.setExclusive(True)
+        for action in (
+            host.search_action,
+            host.downloads_action,
+            host.downloaded_explorer_action,
+            host.history_action,
+        ):
+            action.setCheckable(True)
+            view_actions.addAction(action)
+        host.search_action.setChecked(True)
 
         toolbar.addAction(host.search_action)
         toolbar.addAction(host.downloads_action)

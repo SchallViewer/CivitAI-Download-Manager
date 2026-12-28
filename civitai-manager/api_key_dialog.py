@@ -1,6 +1,7 @@
 from PyQt5.QtWidgets import QDialog, QVBoxLayout, QFormLayout, QLineEdit, QPushButton, QLabel, QMessageBox, QDialogButtonBox
 from PyQt5.QtGui import QFont
 from constants import PRIMARY_COLOR, BACKGROUND_COLOR, TEXT_COLOR
+from theme import set_variant
 
 
 class ApiKeyDialog(QDialog):
@@ -55,13 +56,19 @@ class ApiKeyDialog(QDialog):
         layout.addLayout(form)
 
         clear_btn = QPushButton("Clear Stored API Key")
-        clear_btn.setStyleSheet("QPushButton { background-color: #8b0000; color: white; padding: 6px; border-radius: 4px; }")
+        set_variant(clear_btn, "danger")
         clear_btn.clicked.connect(self.clear_api_key)
         layout.addWidget(clear_btn)
 
         buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
         buttons.accepted.connect(self.save_api_key)
         buttons.rejected.connect(self.reject)
+        for button in buttons.buttons():
+            set_variant(
+                button,
+                "primary" if buttons.buttonRole(button) == QDialogButtonBox.AcceptRole
+                else "secondary",
+            )
         layout.addWidget(buttons)
 
         self.refresh_status()

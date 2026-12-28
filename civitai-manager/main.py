@@ -1,15 +1,22 @@
 import sys
+from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import QApplication, QMessageBox
 from main_window import MainWindow
 from settings import SettingsManager, ConfigValidationError
 from compatibility_manager import CompatibilityManager
+from theme import build_palette, build_qss, ButtonCursorFilter
 
 def main():
     # Create application
+    QApplication.setAttribute(Qt.AA_EnableHighDpiScaling, True)
+    QApplication.setAttribute(Qt.AA_UseHighDpiPixmaps, True)
     app = QApplication(sys.argv)
     
     # Apply dark theme
     app.setStyle("Fusion")
+    app.setPalette(build_palette())
+    app.setStyleSheet(build_qss())
+    app.installEventFilter(ButtonCursorFilter(app))
     
     # Validate configuration before initializing main window
     try:

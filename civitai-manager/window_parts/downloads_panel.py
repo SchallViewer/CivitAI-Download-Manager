@@ -3,6 +3,7 @@ from PyQt5.QtWidgets import QWidget, QVBoxLayout, QLabel, QGroupBox, QPushButton
 from PyQt5.QtGui import QFont
 from PyQt5.QtCore import Qt
 from constants import PRIMARY_COLOR, SECONDARY_TEXT
+from theme import set_variant
 
 class DownloadsPanelBuilder:
     def __init__(self, host):
@@ -16,7 +17,7 @@ class DownloadsPanelBuilder:
         dl_layout.setSpacing(20)
 
         title = QLabel("Download Manager")
-        title.setFont(QFont("Segoe UI", 16, QFont.Bold))
+        title.setFont(QFont("Segoe UI", 20, QFont.Bold))
         title.setStyleSheet(f"color: {PRIMARY_COLOR.name()};")
         dl_layout.addWidget(title)
 
@@ -24,21 +25,7 @@ class DownloadsPanelBuilder:
         top_btns = QHBoxLayout()
         host.back_to_details_from_downloads_btn = QPushButton("Back to Details")
         host.back_to_details_from_downloads_btn.setToolTip("Return to the last model details you viewed")
-        host.back_to_details_from_downloads_btn.setStyleSheet(f"""
-            QPushButton {{
-                background-color: #333;
-                color: #ddd;
-                padding: 6px 10px;
-                border-radius: 4px;
-            }}
-            QPushButton:hover {{
-                background-color: #444;
-            }}
-            QPushButton:disabled {{
-                color: #777;
-                background-color: #2a2a2a;
-            }}
-        """)
+        set_variant(host.back_to_details_from_downloads_btn, "secondary")
         host.back_to_details_from_downloads_btn.clicked.connect(host.back_to_last_details)
         host.back_to_details_from_downloads_btn.setEnabled(False)
         top_btns.addWidget(host.back_to_details_from_downloads_btn)

@@ -1,5 +1,6 @@
 # history_mixin.py
 import json
+from datetime import datetime
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import QLabel, QFileDialog, QMessageBox, QTreeWidgetItem
 from ui_components import DownloadProgressWidget
@@ -106,6 +107,11 @@ class HistoryMixin:
                 model_id = str(item.get('model_id', ''))
                 version = item.get('version', 'Unknown')
                 date = item.get('download_date', 'Unknown')
+                try:
+                    date_value = datetime.fromisoformat(str(date).replace('Z', '+00:00'))
+                    date = date_value.strftime('%Y-%m-%d %H:%M')
+                except Exception:
+                    date = str(date or 'Unknown')
                 size = f"{item.get('file_size', 0):.1f} MB"
                 status = item.get('status', 'Completed')
 

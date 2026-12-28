@@ -17,8 +17,9 @@ class SearchMixin:
             self.clear_model_grid()
 
             for i, model in enumerate(popular_models.get('items', [])):
-                row = i // 4
-                col = i % 4
+                columns = self.compute_columns()
+                row = i // columns
+                col = i % columns
                 card = ModelCard(model)
                 card.clicked.connect(self.show_model_details)
                 self.model_grid_layout.addWidget(card, row, col)

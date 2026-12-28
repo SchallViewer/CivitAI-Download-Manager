@@ -859,8 +859,14 @@ class DetailsMixin:
             trigger_words = version.get('trainedWords', [])
             if trigger_words:
                 self.trigger_words.setText("\n".join(trigger_words))
+                if hasattr(self, 'copy_trigger_words_btn'):
+                    self.copy_trigger_words_btn.setEnabled(True)
+                    self.copy_trigger_words_btn.setToolTip("Copy trigger words to the clipboard")
             else:
                 self.trigger_words.setText("No trigger words available")
+                if hasattr(self, 'copy_trigger_words_btn'):
+                    self.copy_trigger_words_btn.setEnabled(False)
+                    self.copy_trigger_words_btn.setToolTip("No trigger words are available")
 
             unsafe = False
             try:

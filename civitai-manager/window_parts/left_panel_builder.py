@@ -31,7 +31,7 @@ class LeftPanelBuilder:
         )
         title_layout = QHBoxLayout(host.title_container)
         host.title_label = QLabel("Model Explorer")
-        host.title_label.setFont(QFont("Segoe UI", 14, QFont.Bold))
+        host.title_label.setFont(QFont("Segoe UI", 20, QFont.Bold))
         host.title_label.setStyleSheet(f"color: {TEXT_COLOR.name()};")
         title_layout.addWidget(host.title_label)
         model_list_layout.addWidget(host.title_container)
@@ -124,6 +124,7 @@ class LeftPanelBuilder:
         model_list_layout.addWidget(filters_container)
 
         id_container = QWidget()
+        host.model_id_container = id_container
         id_layout = QHBoxLayout(id_container)
         id_layout.setContentsMargins(0, 8, 0, 8)
         id_layout.setSpacing(8)
@@ -135,6 +136,7 @@ class LeftPanelBuilder:
         )
         id_layout.addWidget(host.model_id_input)
         host.model_id_btn = QPushButton("Load")
+        host.model_id_btn.setProperty("variant", "secondary")
         host.model_id_btn.setToolTip("Load model details by ID")
         host.model_id_btn.clicked.connect(host.load_model_by_id)
         id_layout.addWidget(host.model_id_btn)
