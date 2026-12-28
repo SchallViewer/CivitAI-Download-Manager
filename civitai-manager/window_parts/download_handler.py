@@ -186,7 +186,8 @@ class DownloadHandler:
 
         for f in selected_files:
             fname = self.utils.build_download_filename(
-                model_name, version_name, f.get('name') or '', custom_tags
+                model_name, version_name, f.get('name') or '', custom_tags,
+                destination_dir=download_dir,
             )
 
             save_path = os.path.join(download_dir, fname)

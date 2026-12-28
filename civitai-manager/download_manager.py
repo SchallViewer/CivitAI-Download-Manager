@@ -246,13 +246,13 @@ class PostProcessTask(QRunnable):
 
                             for i, url in enumerate(imgs[:5]):
                                 try:
-                                    r = requests.get(url, timeout=20)
-                                    if r.status_code == 200:
-                                        ext = os.path.splitext(url.split('?')[0])[1] or '.jpg'
-                                        img_path = os.path.join(images_dir, f"v{version_id}_img_{i+1}{ext}")
-                                        # Resize (<=1.1MP), strip metadata, and save
-                                        _process_and_write_image_bytes(r.content, img_path, ext)
-                                        saved_paths.append(img_path)
+                                    with requests.get(url, timeout=20) as r:
+                                        if r.status_code == 200:
+                                            ext = os.path.splitext(url.split('?')[0])[1] or '.jpg'
+                                            img_path = os.path.join(images_dir, f"v{version_id}_img_{i+1}{ext}")
+                                            # Resize (<=1.1MP), strip metadata, and save
+                                            _process_and_write_image_bytes(r.content, img_path, ext)
+                                            saved_paths.append(img_path)
                                 except Exception:
                                     continue
 
@@ -297,6 +297,8 @@ class DownloadTask(QRunnable):
         self.version = version
     
     def run(self):
+        part_path = self.save_path + ".part"
+        response = None
         try:
             print(f"DownloadTask.run: starting download '{self.file_name}' from {self.url}")
             headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
@@ -308,18 +310,24 @@ class DownloadTask(QRunnable):
             file_size = total_size
             
             os.makedirs(os.path.dirname(self.save_path), exist_ok=True)
+            try:
+                if os.path.exists(part_path):
+                    os.remove(part_path)
+            except Exception:
+                pass
             
             try:
-                with open(self.save_path, 'wb') as f:
+                with open(part_path, 'wb') as f:
                     for chunk in response.iter_content(chunk_size=8192):
                         if self.is_cancelled:
                             print(f"DownloadTask.run: cancelled '{self.file_name}', removing partial file")
-                            f.close()  # Close file before attempting to remove it
+                            f.close()
                             try:
-                                os.remove(self.save_path)
-                                print(f"DownloadTask.run: successfully removed partial file '{self.save_path}'")
+                                if os.path.exists(part_path):
+                                    os.remove(part_path)
+                                print(f"DownloadTask.run: successfully removed partial file '{part_path}'")
                             except Exception as e:
-                                print(f"DownloadTask.run: failed to remove partial file '{self.save_path}': {e}")
+                                print(f"DownloadTask.run: failed to remove partial file '{part_path}': {e}")
                             return
                         
                         f.write(chunk)
@@ -329,23 +337,35 @@ class DownloadTask(QRunnable):
             except Exception as e:
                 # If any error occurs during download, clean up partial file
                 try:
-                    if os.path.exists(self.save_path):
-                        os.remove(self.save_path)
-                        print(f"DownloadTask.run: cleaned up partial file after error: '{self.save_path}'")
+                    if os.path.exists(part_path):
+                        os.remove(part_path)
+                        print(f"DownloadTask.run: cleaned up partial file after error: '{part_path}'")
                 except Exception:
                     pass
                 raise e  # Re-raise the original exception
+
+            if total_size > 0 and downloaded != total_size:
+                raise IOError(
+                    f"Incomplete download: received {downloaded} of {total_size} bytes"
+                )
             
+            os.replace(part_path, self.save_path)
             self.signals.completed.emit(self.file_name, self.save_path, file_size / 1024 / 1024)
         except Exception as e:
             # Ensure partial file cleanup on any error
             try:
-                if hasattr(self, 'save_path') and os.path.exists(self.save_path):
-                    os.remove(self.save_path)
-                    print(f"DownloadTask.run: cleaned up partial file after exception: '{self.save_path}'")
+                if os.path.exists(part_path):
+                    os.remove(part_path)
+                    print(f"DownloadTask.run: cleaned up partial file after exception: '{part_path}'")
             except Exception:
                 pass
             self.signals.error.emit(self.file_name, str(e))
+        finally:
+            try:
+                if response is not None:
+                    response.close()
+            except Exception:
+                pass
     
     def cancel(self):
         self.is_cancelled = True
@@ -367,8 +387,13 @@ class DownloadManager(QObject):
         self.queued_downloads = []
         self.download_tasks = {}
         self.download_status = {}  # Track download phases: 'downloading', 'gathering_images', 'completed'
+        self.shutting_down = False
+        self.post_process_tasks = set()
     
     def add_download(self, task):
+        if self.shutting_down:
+            _append_log(f"add_download: rejected '{task.file_name}' because shutdown has started")
+            return
         print(f"DownloadManager.add_download: received task '{task.file_name}'")
         _append_log(f"add_download: received '{task.file_name}'")
 
@@ -485,6 +510,31 @@ class DownloadManager(QObject):
     
     def get_queued_downloads(self):
         return self.queued_downloads
+
+    def begin_shutdown(self):
+        self.shutting_down = True
+        for task in list(self.active_downloads + self.queued_downloads):
+            try:
+                task.cancel()
+            except Exception:
+                pass
+        self.queued_downloads = []
+        try:
+            self.thread_pool.clear()
+        except Exception:
+            pass
+
+    def wait_for_workers(self, timeout_ms=3000):
+        try:
+            return bool(self.thread_pool.waitForDone(timeout_ms))
+        except Exception:
+            return False
+
+    def has_active_workers(self):
+        try:
+            return self.thread_pool.activeThreadCount() > 0 or bool(self.post_process_tasks)
+        except Exception:
+            return True
         
     def get_download_status(self, file_name):
         """Get current status of a download: 'downloading', 'gathering_images', 'completed', or None"""
@@ -755,6 +805,13 @@ class DownloadManager(QObject):
                 # Connect signals to handle completion
                 post_task.signals.finished.connect(self._on_post_process_finished)
                 post_task.signals.error.connect(self._on_post_process_error)
+                self.post_process_tasks.add(post_task)
+                post_task.signals.finished.connect(
+                    lambda _file_name, task=post_task: self.post_process_tasks.discard(task)
+                )
+                post_task.signals.error.connect(
+                    lambda _file_name, _error, task=post_task: self.post_process_tasks.discard(task)
+                )
                 
                 # Start the post-processing in background
                 try:

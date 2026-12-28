@@ -110,6 +110,8 @@ class LayoutMixin:
         try:
             QMainWindow.resizeEvent(self, event)
             self._position_details_panel_button()
-            self.relayout_model_cards()
+            columns = self.compute_columns()
+            if columns != getattr(self, '_last_model_grid_columns', None):
+                self.relayout_model_cards()
         finally:
             self._relayout_in_progress = False

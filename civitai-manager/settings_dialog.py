@@ -6,6 +6,7 @@ from PyQt5.QtWidgets import (
     QMessageBox
 )
 from PyQt5.QtGui import QIcon,QFont
+import os
 from constants import PRIMARY_COLOR, BACKGROUND_COLOR, TEXT_COLOR, BORDER_COLOR
 from model_path_settings_dialog import ModelPathSettingsDialog
 from api_key_dialog import ApiKeyDialog
@@ -17,7 +18,8 @@ class SettingsDialog(QDialog):
         self.settings_manager = settings_manager
         self.model_download_paths = self.settings_manager.get_model_download_paths()
         self.setWindowTitle("Settings")
-        self.setWindowIcon(QIcon("icons/settings.png"))
+        icons_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "icons")
+        self.setWindowIcon(QIcon(os.path.join(icons_dir, "setting.svg")))
         # Make dialog larger and resizable to accommodate new sections
         try:
             self.setMinimumSize(560, 650)

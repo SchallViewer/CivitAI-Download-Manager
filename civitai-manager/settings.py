@@ -1,6 +1,7 @@
 import copy
 import json
 import os
+import tempfile
 from credential_store import WindowsCredentialStore, CredentialStoreError
 
 
@@ -203,17 +204,37 @@ class SettingsManager:
         try:
             with open(file_path, 'r') as f:
                 settings_data = json.load(f)
-            
-            for key, value in settings_data.items():
-                if key == "download_folder":
-                    self.set("download_dir", value)
-                elif key == "api_key":
-                    continue
-                elif key in self.defaults:
-                    self.set(key, value)
 
-            self.validate_config_integrity(raise_on_error=True)
-            self._write_config()
+            if not isinstance(settings_data, dict):
+                raise ValueError("Settings import root must be a JSON object.")
+
+            candidate = copy.deepcopy(self._config_data)
+            for key, value in settings_data.items():
+                if key == "api_key":
+                    continue
+                if key == "download_folder":
+                    target_key = "download_dir"
+                else:
+                    target_key = key
+                if target_key not in self.defaults:
+                    continue
+                candidate[target_key] = self._normalize_value(target_key, value)
+
+            # Keep the legacy folder synchronized with the checkpoint model path.
+            model_paths = candidate.get("model_download_paths")
+            if "model_download_paths" in settings_data and isinstance(model_paths, list):
+                checkpoint_dir = ""
+                for row in model_paths:
+                    if isinstance(row, dict) and str(row.get("model_type") or "").strip().lower() == "checkpoint":
+                        checkpoint_dir = str(row.get("download_dir") or "").strip()
+                        break
+                candidate["download_dir"] = (
+                    checkpoint_dir or str(self.defaults["download_dir"])
+                )
+
+            self.validate_config_integrity(raise_on_error=True, cfg=candidate)
+            self._write_config_data(candidate)
+            self._config_data = candidate
         except Exception as e:
             raise Exception(f"Failed to import settings: {str(e)}")
     
@@ -290,10 +311,14 @@ class SettingsManager:
                 checkpoint_dir = str(row.get("download_dir") or "").strip()
                 break
 
-        self.set("model_download_paths", cleaned)
-        self.set_model_type_enabled_map(enabled_map)
-        if checkpoint_dir:
-            self.set("download_dir", checkpoint_dir)
+        candidate = copy.deepcopy(self._config_data)
+        candidate["model_download_paths"] = cleaned
+        candidate["model_type_enabled"] = enabled_map
+        candidate["download_dir"] = (
+            checkpoint_dir or str(self.defaults["download_dir"])
+        )
+        self._config_data = candidate
+        self._write_config()
 
     def get_download_dir_for_model_type(self, model_type: str):
         """Return configured download directory for a specific model type, or None if undefined."""
@@ -406,24 +431,39 @@ class SettingsManager:
         return cfg
 
     def _write_config(self):
+        self._write_config_data(self._config_data)
+
+    def _write_config_data(self, config_data):
         out = {
-            "download_folder": self._config_data.get("download_dir", self.defaults["download_dir"]),
-            "model_download_paths": self._config_data.get("model_download_paths", []),
-            "model_type_enabled": self._config_data.get("model_type_enabled", {}),
-            "api_key_manager_version": self._config_data.get("api_key_manager_version", self.defaults["api_key_manager_version"]),
-            "max_concurrent": self._config_data.get("max_concurrent", self.defaults["max_concurrent"]),
-            "nsfw_filter": self._config_data.get("nsfw_filter", self.defaults["nsfw_filter"]),
-            "auto_import": self._config_data.get("auto_import", self.defaults["auto_import"]),
-            "auto_load_popular": self._config_data.get("auto_load_popular", self.defaults["auto_load_popular"]),
-            "debug_options": self._config_data.get("debug_options", self.defaults["debug_options"]),
-            "main_tag_aliases": self._config_data.get(
+            "download_folder": config_data.get("download_dir", self.defaults["download_dir"]),
+            "model_download_paths": config_data.get("model_download_paths", []),
+            "model_type_enabled": config_data.get("model_type_enabled", {}),
+            "api_key_manager_version": config_data.get("api_key_manager_version", self.defaults["api_key_manager_version"]),
+            "max_concurrent": config_data.get("max_concurrent", self.defaults["max_concurrent"]),
+            "nsfw_filter": config_data.get("nsfw_filter", self.defaults["nsfw_filter"]),
+            "auto_import": config_data.get("auto_import", self.defaults["auto_import"]),
+            "auto_load_popular": config_data.get("auto_load_popular", self.defaults["auto_load_popular"]),
+            "debug_options": config_data.get("debug_options", self.defaults["debug_options"]),
+            "main_tag_aliases": config_data.get(
                 "main_tag_aliases", self.defaults["main_tag_aliases"]
             ),
-            "registry_path": self._config_data.get("registry_path", self.defaults["registry_path"]),
+            "registry_path": config_data.get("registry_path", self.defaults["registry_path"]),
         }
-
-        with open(os.path.normpath(self.config_path), "w", encoding="utf-8") as f:
-            json.dump(out, f, indent=2, ensure_ascii=False)
+        target = os.path.normpath(self.config_path)
+        directory = os.path.dirname(target) or "."
+        fd, temp_path = tempfile.mkstemp(prefix=".config-", suffix=".tmp", dir=directory)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(out, f, indent=2, ensure_ascii=False)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(temp_path, target)
+        except Exception:
+            try:
+                os.remove(temp_path)
+            except Exception:
+                pass
+            raise
 
     def _normalize_value(self, key, value):
         if key in ("download_dir", "registry_path"):
@@ -463,9 +503,9 @@ class SettingsManager:
             raise ValueError("'main_tag_aliases' must be a list of tag/alias objects.")
         return value
 
-    def validate_config_integrity(self, raise_on_error=False):
+    def validate_config_integrity(self, raise_on_error=False, cfg=None):
         errors = []
-        cfg = self._config_data
+        cfg = self._config_data if cfg is None else cfg
 
         download_dir = cfg.get("download_dir")
         if not isinstance(download_dir, str) or not download_dir.strip():
