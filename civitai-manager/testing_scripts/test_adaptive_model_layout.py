@@ -87,10 +87,12 @@ class AdaptiveModelLayoutTests(unittest.TestCase):
 
     def test_downloaded_progressive_rendering_uses_adaptive_columns(self):
         layout = FakeLayout()
+        old_cards = [FakeCard({"id": index}) for index in range(5)]
         main = type("MainWindow", (), {
-            "model_cards": [],
+            "model_cards": old_cards,
             "model_grid_layout": layout,
             "compute_columns": lambda self: 2,
+            "_last_model_grid_columns": 4,
             "db_manager": type(
                 "Database", (), {"get_missing_status_map": lambda self: {}}
             )(),
@@ -106,6 +108,22 @@ class AdaptiveModelLayoutTests(unittest.TestCase):
             )(),
             "status_bar": type("StatusBar", (), {"showMessage": lambda self, text: None})(),
         })()
+        layout.positions = [
+            (card, index // 4, index % 4)
+            for index, card in enumerate(old_cards)
+        ]
+
+        def relayout_existing_cards():
+            layout.positions = []
+            columns = main.compute_columns()
+            for index, card in enumerate(main.model_cards):
+                layout.addWidget(card, index // columns, index % columns)
+            main._last_model_grid_columns = columns
+
+        main.relayout_model_cards = relayout_existing_cards
+        main._ensure_model_grid_layout = lambda: (
+            LayoutMixin._ensure_model_grid_layout(main)
+        )
         manager = DownloadedManager.__new__(DownloadedManager)
         manager.main_window = main
 
@@ -114,7 +132,7 @@ class AdaptiveModelLayoutTests(unittest.TestCase):
 
         self.assertEqual(
             [(row, column) for _, row, column in layout.positions],
-            [(0, 0), (0, 1)],
+            [(0, 0), (0, 1), (1, 0), (1, 1), (2, 0), (2, 1), (3, 0)],
         )
 
     def test_resize_relayout_does_not_trigger_lazy_loading(self):

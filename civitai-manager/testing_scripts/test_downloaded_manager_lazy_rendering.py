@@ -128,6 +128,7 @@ class DownloadedManagerLazyRenderingTests(unittest.TestCase):
         )()
         self.main.model_cards = []
         self.main.compute_columns = lambda: 4
+        self.main._ensure_model_grid_layout = lambda: 4
         self.main.db_manager = type(
             "Database", (), {"get_missing_status_map": lambda self: {}}
         )()
