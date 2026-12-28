@@ -81,6 +81,7 @@ class ProgressiveRenderer(QObject):
     def _render_next_batch(self):
         """Render the next batch of model cards."""
         main = self.main_window
+        main._ensure_model_grid_layout()
         utils = main.search_manager.utils
         
         # Calculate batch end

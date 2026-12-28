@@ -677,6 +677,7 @@ class DownloadedManager:
         """Render the next batch of filtered models progressively."""
         main = self.main_window
         try:
+            main._ensure_model_grid_layout()
             if not hasattr(main, 'filtered_models_queue') or not main.filtered_models_queue:
                 main.progressive_render_timer.stop()
                 self.finish_progressive_rendering()
