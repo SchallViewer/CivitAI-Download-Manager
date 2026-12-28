@@ -50,7 +50,7 @@ class WelcomePanelBuilder:
             }}
             """
         )
-        popular_btn.setFixedSize(200, 50)
+        popular_btn.setFixedSize(230, 50)
         popular_btn.clicked.connect(host.load_popular_models)
         layout.addWidget(popular_btn, alignment=Qt.AlignCenter)
 

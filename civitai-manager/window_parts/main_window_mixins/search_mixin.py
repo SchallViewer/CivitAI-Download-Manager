@@ -8,31 +8,18 @@ class SearchMixin:
         self.show_model_details(model_data)
 
     def load_popular_models(self):
+        self.show_search_panel()
+
+        sort_signals_blocked = self.sort_combo.blockSignals(True)
+        period_signals_blocked = self.period_combo.blockSignals(True)
         try:
-            if not self.api_key:
-                self.show_api_key_warning()
-                return
+            self.sort_combo.setCurrentIndex(self.sort_combo.findData("Most Downloaded"))
+            self.period_combo.setCurrentIndex(self.period_combo.findData("Week"))
+        finally:
+            self.sort_combo.blockSignals(sort_signals_blocked)
+            self.period_combo.blockSignals(period_signals_blocked)
 
-            popular_models = self.api.get_popular_models()
-            self.clear_model_grid()
-
-            for i, model in enumerate(popular_models.get('items', [])):
-                row = i // 4
-                col = i % 4
-                card = ModelCard(model)
-                card.clicked.connect(self.show_model_details)
-                self.model_grid_layout.addWidget(card, row, col)
-
-                image_url = self._extract_image_url(model)
-                if image_url:
-                    self.load_model_image(card, image_url)
-
-            self.status_bar.showMessage(
-                f"Loaded {len(popular_models.get('items', []))} popular models"
-            )
-            self.right_panel.setCurrentIndex(0)
-        except Exception as e:
-            self.status_bar.showMessage(f"Error loading popular models: {str(e)}")
+        self.search_models()
 
     def load_model_by_id(self):
         model_id = self.model_id_input.text().strip() if hasattr(self, 'model_id_input') else ''
