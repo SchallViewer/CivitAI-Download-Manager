@@ -128,7 +128,7 @@ class ProgressiveRenderer(QObject):
         """Update grid layout only for newly added cards."""
         main = self.main_window
         try:
-            columns = 4  # Fixed number of columns
+            columns = main.compute_columns()
             total_cards = len(main.model_cards)
             
             # Only layout the new cards
@@ -424,6 +424,9 @@ class SearchManager:
         """Load more models if scrolled near bottom (with debouncing)."""
         main = self.main_window
         try:
+            if getattr(main, '_relayout_in_progress', False):
+                return
+
             # Only trigger for search view
             if getattr(main, 'current_left_view', 'search') != 'search':
                 return
@@ -487,7 +490,7 @@ class SearchManager:
         """Arrange model cards in grid layout."""
         main = self.main_window
         try:
-            columns = 4  # Fixed number of columns
+            columns = main.compute_columns()
             for i, card in enumerate(main.model_cards):
                 row = i // columns
                 col = i % columns

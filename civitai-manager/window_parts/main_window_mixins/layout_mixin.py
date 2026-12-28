@@ -11,13 +11,14 @@ class LayoutMixin:
                 - self.model_grid_layout.contentsMargins().left()
                 - self.model_grid_layout.contentsMargins().right()
             )
-            card_total = 240 + self.model_grid_layout.horizontalSpacing()
+            spacing = self.model_grid_layout.horizontalSpacing()
+            card_total = 240 + spacing
             if card_total <= 0:
-                return 3
-            cols = max(3, max(1, available_width // card_total))
+                return 1
+            cols = max(1, (available_width + spacing) // card_total)
             return int(cols)
         except Exception:
-            return 3
+            return 1
 
     def relayout_model_cards(self):
         try:
@@ -26,10 +27,12 @@ class LayoutMixin:
             print(f"Error relaying model cards: {e}")
 
     def resizeEvent(self, event):
+        if getattr(self, '_relayout_in_progress', False):
+            QMainWindow.resizeEvent(self, event)
+            return
+
+        self._relayout_in_progress = True
         try:
-            if getattr(self, '_enforcing_splitter', False):
-                QMainWindow.resizeEvent(self, event)
-                return
             if hasattr(self, 'splitter') and hasattr(self, 'right_panel'):
                 fixed_width = self.right_panel.maximumWidth()
                 if fixed_width > 0:
@@ -40,4 +43,8 @@ class LayoutMixin:
                     self._enforcing_splitter = False
         except Exception:
             self._enforcing_splitter = False
-        QMainWindow.resizeEvent(self, event)
+        try:
+            QMainWindow.resizeEvent(self, event)
+            self.relayout_model_cards()
+        finally:
+            self._relayout_in_progress = False

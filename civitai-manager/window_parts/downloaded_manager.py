@@ -589,7 +589,8 @@ class DownloadedManager:
         """Resume lazy card rendering when the downloaded grid is near its bottom."""
         main = self.main_window
         if (
-            getattr(main, 'current_left_view', 'search') != 'downloaded'
+            getattr(main, '_relayout_in_progress', False)
+            or getattr(main, 'current_left_view', 'search') != 'downloaded'
             or not getattr(main, 'lazy_downloaded_rendering', False)
             or not getattr(main, 'filtered_models_queue', None)
             or main.progressive_render_timer.isActive()
@@ -703,10 +704,11 @@ class DownloadedManager:
                 batch_count += 1
                 main.rendered_count += 1
 
+            columns = main.compute_columns()
             for index in range(first_new_card, len(main.model_cards)):
                 card = main.model_cards[index]
                 main.model_grid_layout.addWidget(
-                    card, index // GRID_COLUMNS, index % GRID_COLUMNS
+                    card, index // columns, index % columns
                 )
 
             total_to_render = main.rendered_count + len(main.filtered_models_queue)
