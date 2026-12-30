@@ -1,11 +1,14 @@
 @echo off
+setlocal
 REM Run the Civitai Download Manager application
 
 REM Change to the directory of this batch file
 cd /d "%~dp0civitai-manager"
 
 REM Launch the application with Python (ensure Python is on your PATH)
-python main.py
+python main.py %*
+set "result=%errorlevel%"
 
-REM Pause to keep the console window open after exit
-PAUSE
+REM Keep a double-click launch open after exit.
+if "%~1"=="" pause
+exit /b %result%
