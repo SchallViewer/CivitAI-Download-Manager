@@ -3,7 +3,7 @@ from PyQt5.QtWidgets import QMainWindow
 
 
 class LayoutMixin:
-    def compute_columns(self):
+    def compute_columns(self, card_width=240):
         try:
             viewport = self.scroll_area.viewport()
             available_width = (
@@ -12,7 +12,7 @@ class LayoutMixin:
                 - self.model_grid_layout.contentsMargins().right()
             )
             spacing = self.model_grid_layout.horizontalSpacing()
-            card_total = 240 + spacing
+            card_total = card_width + spacing
             if card_total <= 0:
                 return 1
             cols = max(1, (available_width + spacing) // card_total)

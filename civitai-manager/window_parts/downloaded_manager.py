@@ -6,8 +6,8 @@ from functools import wraps
 
 from PyQt5 import sip
 from PyQt5.QtGui import QImage, QImageReader, QPixmap
-from PyQt5.QtCore import QObject, QRunnable, QSize, QThread, QThreadPool, QTimer, Qt, pyqtSignal, pyqtSlot
-from ui_components import ModelCard
+from PyQt5.QtCore import QObject, QRunnable, QThread, QThreadPool, QTimer, Qt, pyqtSignal, pyqtSlot
+from ui_components import ModelCard, SHOWCASE_SIZE
 from window_parts.downloaded_aggregator import aggregate_downloaded
 from window_parts.downloaded_filters import ActiveFilters
 from window_parts.filter_profiles import DownloadedFilterProfile, SearchFilterProfile
@@ -44,8 +44,9 @@ class ThumbnailJob(QRunnable):
         try:
             reader = QImageReader(self.path)
             size = reader.size()
-            if size.isValid():
-                reader.setScaledSize(size.scaled(QSize(220, 180), Qt.KeepAspectRatio))
+            if size.isValid() and (size.width() > SHOWCASE_SIZE.width()
+                                   or size.height() > SHOWCASE_SIZE.height()):
+                reader.setScaledSize(size.scaled(SHOWCASE_SIZE, Qt.KeepAspectRatio))
             image = reader.read()
         except Exception:
             LOGGER.exception("Could not decode downloaded thumbnail")
@@ -149,6 +150,8 @@ class DownloadedManager:
         self._scroll_timer.setSingleShot(True)
         self._scroll_timer.setInterval(RENDER_TIMER_INTERVAL_MS)
         self._scroll_timer.timeout.connect(self.load_more_downloaded_models_if_needed)
+        self._pending_window_start = None
+        self._prepared_cards = {}
         self._downloaded_worker = None
         self._downloaded_load_receiver = DownloadedModelsLoadReceiver(
             self, main_window
@@ -314,6 +317,8 @@ class DownloadedManager:
             )
             main._downloaded_lazy_scroll_connected = True
 
+        main.lazy_downloaded_rendering = False
+        self.reset_card_window()
         self._pending_apply_downloaded_filters = apply_filters
         self._pending_configure_downloaded_filters = configure_filters
         try:
@@ -541,11 +546,17 @@ class DownloadedManager:
     def reset_card_window(self):
         main = self.main_window
         self._missing_map = None
+        if hasattr(main, 'progressive_render_timer'):
+            main.progressive_render_timer.stop()
         if hasattr(self, '_thumbnails'):
             self._thumbnails.pending.clear()
             self._scroll_timer.stop()
         for card in getattr(self, '_card_cache', {}).values():
             card.deleteLater()
+        for card in getattr(self, '_prepared_cards', {}).values():
+            card.deleteLater()
+        self._prepared_cards = {}
+        self._pending_window_start = None
         self._card_cache = OrderedDict()
         self._window_start = 0
         self._window_models = []
@@ -562,18 +573,52 @@ class DownloadedManager:
         if getattr(self, '_grid_margins', None) is None:
             self._grid_margins = layout.contentsMargins()
         margins = self._grid_margins
+        # Adding the cards applies the active layout's sizing before we measure rows.
+        for index, card in enumerate(main.model_cards, start):
+            layout.addWidget(card, index // columns - start // columns, index % columns)
+            card.show()
         stride = main.model_cards[0].height() + layout.verticalSpacing()
         trailing_rows = (main.rendered_count - 1) // columns - (end - 1) // columns
         layout.setContentsMargins(margins.left(), margins.top() + start // columns * stride,
                                  margins.right(), margins.bottom() + trailing_rows * stride)
-        for index, card in enumerate(main.model_cards, start):
-            layout.addWidget(card, index // columns - start // columns, index % columns)
-            card.show()
 
     def _shift_card_window(self, start):
+        # Keep the old window visible while preparing the next one across timer ticks.
+        self._pending_window_start = start
+        self._prepare_window_batch()
+
+    def _prepare_window_batch(self):
         main = self.main_window
-        size = 2 * LAZY_RENDER_BATCH_SIZE
-        end = min(start + size, len(self._window_models))
+        start = self._pending_window_start
+        end = min(start + 2 * LAZY_RENDER_BATCH_SIZE, len(self._window_models))
+        current = range(self._window_start, self._window_start + len(main.model_cards))
+        budget = main.render_batch_size
+        for index in range(start, end):
+            if index in current or index in self._card_cache or index in self._prepared_cards:
+                continue
+            if not budget:
+                main.progressive_render_timer.start(RENDER_TIMER_INTERVAL_MS)
+                return
+            card = self._build_card(self._window_models[index][1], self._missing_status())
+            if hasattr(main, 'model_grid_container'):
+                card.setParent(main.model_grid_container)
+                card.ensurePolished()
+            self._prepared_cards[index] = card
+            budget -= 1
+
+        main.progressive_render_timer.stop()
+        self._pending_window_start = None
+        main._relayout_in_progress = True
+        try:
+            self._commit_card_window(start, end)
+        finally:
+            main._relayout_in_progress = False
+        # Scrolling may have continued during preparation.
+        if hasattr(self, '_scroll_timer'):
+            self._schedule_scroll_update(None)
+
+    def _commit_card_window(self, start, end):
+        main = self.main_window
         attached = dict(enumerate(main.model_cards, self._window_start))
         incoming = {i: self._card_cache.pop(i) for i in range(start, end)
                     if i in self._card_cache}
@@ -585,14 +630,10 @@ class DownloadedManager:
                 self._card_cache[index] = card
         while len(self._card_cache) > LAZY_RENDER_BATCH_SIZE:
             self._card_cache.popitem(last=False)[1].deleteLater()
-        main.model_cards = []
-        missing = self._missing_status()
-        for index in range(start, end):
-            card = attached.get(index) or incoming.get(index)
-            if card is None:
-                self.create_and_add_card(self._window_models[index][1], missing)
-            else:
-                main.model_cards.append(card)
+        main.model_cards = [
+            attached.get(index) or incoming.get(index) or self._prepared_cards.pop(index)
+            for index in range(start, end)
+        ]
         del main.filtered_models_queue[:max(0, end - main.rendered_count)]
         main.rendered_count = max(main.rendered_count, end)
         self._window_start = start
@@ -643,6 +684,8 @@ class DownloadedManager:
 
         total_count = len(main._left_agg_downloaded)
         filtered_count = len(filtered_models)
+        if hasattr(main, 'library_count'):
+            main.library_count.setText(str(total_count))
         main.lazy_downloaded_rendering = total_count > LAZY_RENDER_THRESHOLD
         main.lazy_render_target = min(LAZY_RENDER_BATCH_SIZE, filtered_count)
 
@@ -765,11 +808,7 @@ class DownloadedManager:
                     return
             else:
                 return
-            main._relayout_in_progress = True
-            try:
-                self._shift_card_window(candidate)
-            finally:
-                main._relayout_in_progress = False
+            self._shift_card_window(candidate)
             return
 
         if (
@@ -845,6 +884,9 @@ class DownloadedManager:
         """Render the next batch of filtered models progressively."""
         main = self.main_window
         try:
+            if getattr(self, '_pending_window_start', None) is not None:
+                self._prepare_window_batch()
+                return
             main._ensure_model_grid_layout()
             if not hasattr(main, 'filtered_models_queue') or not main.filtered_models_queue:
                 main.progressive_render_timer.stop()
@@ -899,11 +941,9 @@ class DownloadedManager:
             main.progressive_render_timer.stop()
             LOGGER.exception("Error in progressive rendering")
 
-    @_log_errors()
-    def create_and_add_card(self, model_data, missing_map, grid_layout=None):
-        """Create and add a single model card."""
+    def _build_card(self, model_data, missing_map, grid_layout=None):
         main = self.main_window
-        card = ModelCard(model_data)
+        card = getattr(main, 'model_card_class', ModelCard)(model_data)
         card.clicked.connect(main.show_downloaded_model_details)
 
         imgs = model_data.get('_images') or []
@@ -931,6 +971,13 @@ class DownloadedManager:
         except Exception:
             LOGGER.exception("Could not apply the missing-file highlight")
 
+        return card
+
+    @_log_errors()
+    def create_and_add_card(self, model_data, missing_map, grid_layout=None):
+        """Create and add a single model card."""
+        main = self.main_window
+        card = self._build_card(model_data, missing_map, grid_layout)
         if grid_layout is None:
             main.model_cards.append(card)
         else:

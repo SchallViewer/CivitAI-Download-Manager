@@ -1,5 +1,4 @@
 # search_view_mixin.py
-from ui_components import ModelCard
 from constants import PRIMARY_COLOR, SEARCH_FILTER_DEBOUNCE_MS
 
 
@@ -163,7 +162,7 @@ class SearchViewMixin:
                     pass
                 for md in self._search_cache:
                     try:
-                        card = ModelCard(md)
+                        card = self.model_card_class(md)
                         card.clicked.connect(lambda checked=False, m=md: self.show_model_details(m))
                         self.model_cards.append(card)
                         try:

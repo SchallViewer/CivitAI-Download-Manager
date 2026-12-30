@@ -91,7 +91,7 @@ class ProgressiveRenderer(QObject):
         for i in range(self.render_index, batch_end):
             model = self.pending_models[i]
             try:
-                card = ModelCard(model)
+                card = getattr(main, 'model_card_class', ModelCard)(model)
                 card.clicked.connect(main.show_model_details)
                 
                 # Set card image

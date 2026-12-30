@@ -2,8 +2,8 @@ import logging
 import os
 import uuid
 
-from PyQt5.QtCore import Qt, QTimer, QSize, pyqtSignal
-from PyQt5.QtGui import QIcon, QImage, QPixmap
+from PyQt5.QtCore import QEvent, QSize, Qt, QTimer, pyqtSignal
+from PyQt5.QtGui import QImage, QPixmap
 from PyQt5.QtWidgets import (
     QDialog,
     QFileDialog,
@@ -14,19 +14,56 @@ from PyQt5.QtWidgets import (
     QMessageBox,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
 
-from constants import BACKGROUND_COLOR, CARD_BACKGROUND, PRIMARY_COLOR, TEXT_COLOR
+from constants import BACKGROUND_COLOR, CARD_BACKGROUND, PRIMARY_COLOR, SECONDARY_COLOR, TEXT_COLOR
 from image_storage import MAX_IMAGES_PER_MODEL, get_model_images_dir
+from ui_components import fit_showcase
 from ui_helpers import ImageLoaderThread
+from window_parts.icons import light_icon
+
+
+STYLE = """
+QDialog#showcaseManager { background: %s; }
+QLabel#count, QFrame#imageTile QLabel, QFrame#empty QLabel {
+    color: %s; font: 600 14px "Segoe UI"; background: transparent;
+}
+QLabel#heading { color: white; font: bold 22px "Segoe UI"; }
+QLabel#count { color: #dfccff; background: #37294e; padding: 3px 9px; border-radius: 6px; }
+QLabel#subtitle, QLabel#hint { color: #bcbcc5; font: 13px "Segoe UI"; }
+QFrame#imageTile { background: %s; border: 1px solid #39393e; border-radius: 10px; }
+QFrame#imageTile:hover { border-color: #696970; }
+QFrame#footer { border-top: 1px solid #343438; }
+QWidget#empty { background: #1b1b1d; border-radius: 10px; }
+QPushButton[showcaseAction="true"] {
+    background: #404044; color: #fafafa; font: 600 13px "Segoe UI";
+    border: 2px solid transparent; border-radius: 6px; min-height: 30px; padding: 0 7px;
+}
+QPushButton[showcaseAction="true"]:hover { background: #55555c; }
+QPushButton#add { background: %s; min-height: 36px; padding: 0 14px; }
+QPushButton#add:hover { background: #875bc9; }
+QPushButton#add:disabled { background: #303034; color: #bcbcc5; }
+QPushButton#delete { background: #50282e; color: #ffbdc1; }
+QPushButton#delete:hover { background: #852731; color: white; }
+QPushButton[showcaseAction="true"]:focus { border-color: %s; }
+QPushButton[showcaseAction="true"]:pressed { border-color: white; }
+QScrollArea#gallery QScrollBar:vertical { background: #191919; width: 10px; }
+QScrollArea#gallery QScrollBar::handle:vertical { background: #626268; min-height: 24px; border-radius: 5px; }
+QScrollArea#gallery QScrollBar::add-line:vertical, QScrollArea#gallery QScrollBar::sub-line:vertical { height: 0; }
+""" % (BACKGROUND_COLOR.name(), TEXT_COLOR.name(), CARD_BACKGROUND.name(),
+       PRIMARY_COLOR.name(), SECONDARY_COLOR.name())
 
 
 class ImageManagerDialog(QDialog):
     imagesChanged = pyqtSignal()
     MAX_IMAGES = MAX_IMAGES_PER_MODEL
     SUPPORTED_FORMATS = {".png", ".jpg", ".jpeg"}
+    PREVIEW_SIZE = QSize(180, 240)
+    TILE_WIDTH = PREVIEW_SIZE.width() + 22
+    GAP = 12
 
     def __init__(self, host, model_id, model_name, version_id, parent=None):
         super().__init__(parent or host)
@@ -38,35 +75,130 @@ class ImageManagerDialog(QDialog):
         self._threads = []
         self._frames = {}
         self._preview_targets = {}
+        self._columns = 0
+        self.setObjectName("showcaseManager")
         self.setWindowTitle("Manage Showcase Images")
-        self.resize(760, 560)
-        self.setStyleSheet(
-            f"QDialog {{ background-color: {BACKGROUND_COLOR.name()}; color: {TEXT_COLOR.name()}; }}"
-        )
+        self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
+        self.setStyleSheet(STYLE)
 
         layout = QVBoxLayout(self)
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.NoFrame)
-        scroll.viewport().setStyleSheet(
-            f"background-color: {BACKGROUND_COLOR.name()};"
+        layout.setContentsMargins(20, 18, 20, 16)
+        layout.setSpacing(16)
+        layout.addLayout(self._make_header())
+        layout.addWidget(self._make_gallery(), 1)
+        layout.addWidget(self._make_empty_state(), 1)
+        layout.addWidget(self._make_footer())
+        self.reload_images()
+        self._size_to_gallery()
+
+    def _make_header(self):
+        header = QHBoxLayout()
+        heading = QVBoxLayout()
+        heading.setSpacing(3)
+        title_row = QHBoxLayout()
+        title_row.setSpacing(10)
+        title = QLabel("Showcase images")
+        title.setObjectName("heading")
+        title_row.addWidget(title)
+        self.count_label = QLabel()
+        self.count_label.setObjectName("count")
+        title_row.addWidget(self.count_label, 0, Qt.AlignVCenter)
+        title_row.addStretch()
+        heading.addLayout(title_row)
+        self.subtitle = QLabel()
+        self.subtitle.setObjectName("subtitle")
+        self.subtitle.setTextFormat(Qt.PlainText)
+        self.subtitle.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.subtitle.setToolTip(self.model_name)
+        self.subtitle.installEventFilter(self)
+        heading.addWidget(self.subtitle)
+        header.addLayout(heading, 1)
+        self.upload_button = self._button("Add image", "upload.svg")
+        self.upload_button.setObjectName("add")
+        self.upload_button.clicked.connect(self.upload_image)
+        header.addWidget(self.upload_button)
+        return header
+
+    def _make_gallery(self):
+        self.scroll = QScrollArea()
+        self.scroll.setObjectName("gallery")
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setFrameShape(QFrame.NoFrame)
+        self.scroll.viewport().setObjectName("showcaseViewport")
+        self.scroll.viewport().setStyleSheet(
+            f"#showcaseViewport {{ background-color: {BACKGROUND_COLOR.name()}; }}"
         )
         container = QWidget()
+        container.setObjectName("showcaseGrid")
         container.setStyleSheet(
-            f"background-color: {BACKGROUND_COLOR.name()};"
+            f"#showcaseGrid {{ background-color: {BACKGROUND_COLOR.name()}; }}"
         )
         self.grid = QGridLayout(container)
-        self.grid.setContentsMargins(8, 8, 8, 8)
-        self.grid.setSpacing(12)
-        scroll.setWidget(container)
-        layout.addWidget(scroll)
-        self.reload_images()
+        self.grid.setContentsMargins(0, 0, 0, 0)
+        self.grid.setSpacing(self.GAP)
+        self.grid.setAlignment(Qt.AlignTop | Qt.AlignHCenter)
+        self.scroll.setWidget(container)
+        self.scroll.viewport().installEventFilter(self)
+        return self.scroll
 
-    def _icons_dir(self):
-        return os.path.join(
-            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-            "icons",
-        )
+    def _make_empty_state(self):
+        self.empty = QFrame()
+        self.empty.setObjectName("empty")
+        empty_layout = QVBoxLayout(self.empty)
+        empty_layout.setAlignment(Qt.AlignCenter)
+        icon = QLabel()
+        icon.setPixmap(light_icon("upload.svg", "#c4a4ff").pixmap(36, 36))
+        empty_layout.addWidget(icon, 0, Qt.AlignHCenter)
+        empty_layout.addWidget(QLabel("No showcase images yet"), 0, Qt.AlignHCenter)
+        return self.empty
+
+    def _make_footer(self):
+        footer = QFrame()
+        footer.setObjectName("footer")
+        actions = QHBoxLayout(footer)
+        actions.setContentsMargins(0, 14, 0, 0)
+        self.hint = QLabel()
+        self.hint.setObjectName("hint")
+        self.hint.setWordWrap(True)
+        actions.addWidget(self.hint, 1)
+        close = self._button("Close")
+        close.setMinimumWidth(90)
+        close.clicked.connect(self.close)
+        actions.addWidget(close)
+        return footer
+
+    def _size_to_gallery(self):
+        available = self.screen().availableGeometry()
+        columns = min(5, max(3, len(self._frames)))
+        margins = self.layout().contentsMargins()
+        padding = margins.left() + margins.right() + self.scroll.verticalScrollBar().sizeHint().width()
+        width = min(columns * (self.TILE_WIDTH + self.GAP) - self.GAP + padding, available.width() - 48)
+        if self._frames:
+            self._arrange_tiles(width - padding)
+            height = self.sizeHint().height() - self.scroll.sizeHint().height() + self.grid.sizeHint().height()
+        else:
+            height = 340
+        self.resize(width, min(height, available.height() - 80))
+
+    def eventFilter(self, watched, event):
+        if event.type() == QEvent.Resize:
+            if watched is self.subtitle:
+                self.subtitle.setText(self.subtitle.fontMetrics().elidedText(
+                    self.model_name, Qt.ElideRight, event.size().width()
+                ))
+            elif watched is self.scroll.viewport():
+                self._arrange_tiles(event.size().width())
+        return super().eventFilter(watched, event)
+
+    def _arrange_tiles(self, width):
+        columns = max(1, (width + self.GAP) // (self.TILE_WIDTH + self.GAP))
+        if columns == self._columns:
+            return
+        self._columns = columns
+        while self.grid.count():
+            self.grid.takeAt(0)
+        for index, frame in enumerate(self._frames.values()):
+            self.grid.addWidget(frame, index // columns, index % columns)
 
     def _log_error(self, message):
         logger = getattr(self.host, "_ensure_logger", None)
@@ -96,16 +228,15 @@ class ImageManagerDialog(QDialog):
         timer.timeout.connect(lambda: widget.setStyleSheet(original_style))
         timer.start(3000)
 
-    def _make_icon_button(self, icon_name, tooltip):
-        button = QPushButton()
-        button.setIcon(QIcon(os.path.join(self._icons_dir(), icon_name)))
-        button.setIconSize(QSize(18, 18))
-        button.setFixedSize(30, 28)
-        button.setToolTip(tooltip)
-        button.setStyleSheet(
-            f"QPushButton {{ background-color: {PRIMARY_COLOR.name()}; border: 0; border-radius: 4px; }}"
-            "QPushButton:hover { background-color: #9575cd; }"
-        )
+    @staticmethod
+    def _button(text, icon_name=None, color="#fafafa"):
+        button = QPushButton(text)
+        button.setProperty("showcaseAction", True)
+        button.setAutoDefault(False)
+        button.setCursor(Qt.PointingHandCursor)
+        if icon_name:
+            button.setIcon(light_icon(icon_name, color))
+            button.setIconSize(QSize(16, 16))
         return button
 
     def _load_preview(self, image, label):
@@ -116,8 +247,9 @@ class ImageManagerDialog(QDialog):
             return
         pixmap = QPixmap(source) if os.path.isfile(source) else QPixmap()
         if not pixmap.isNull():
-            label.setPixmap(pixmap.scaled(150, 112, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+            label.setPixmap(fit_showcase(pixmap, label.size()))
             return
+        label.setText("No preview")
         headers = getattr(getattr(self.host, "api", None), "headers", None)
         request_id = object()
         self._preview_targets[request_id] = label
@@ -136,79 +268,66 @@ class ImageManagerDialog(QDialog):
         else:
             pixmap = image_data
         if pixmap and not pixmap.isNull():
-            target.setPixmap(
-                pixmap.scaled(150, 112, Qt.KeepAspectRatio, Qt.SmoothTransformation)
-            )
+            target.setPixmap(fit_showcase(pixmap, target.size()))
+        else:
+            target.setText("Image unavailable")
 
     def _make_image_tile(self, image):
-        frame = QFrame()
-        frame.setStyleSheet(
-            f"QFrame {{ background-color: {CARD_BACKGROUND.name()}; border: 1px solid #666; "
-            "border-radius: 6px; }"
-        )
+        frame = QFrame(self.scroll.widget())
+        frame.setObjectName("imageTile")
+        frame.setFixedWidth(self.TILE_WIDTH)
+        frame.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         layout = QVBoxLayout(frame)
-        layout.setContentsMargins(8, 8, 8, 8)
+        layout.setContentsMargins(10, 10, 10, 10)
+        layout.setSpacing(9)
+        name = f"Image {int(image.get('position', 0)) + 1}"
         preview = QLabel()
-        preview.setFixedSize(150, 112)
+        preview.setAccessibleName(name)
+        preview.setFixedSize(self.PREVIEW_SIZE)
         preview.setAlignment(Qt.AlignCenter)
-        preview.setStyleSheet("background-color: #222; border: 0;")
+        preview.setStyleSheet("background-color: #222225; color: #bcbcc5; border-radius: 5px;")
         self._load_preview(image, preview)
         layout.addWidget(preview, alignment=Qt.AlignCenter)
-
-        index_label = QLabel(f"Image {int(image.get('position', 0)) + 1}")
-        index_label.setAlignment(Qt.AlignCenter)
-        index_label.setStyleSheet("border: 0;")
-        layout.addWidget(index_label)
+        layout.addWidget(QLabel(name))
 
         buttons = QHBoxLayout()
-        edit_button = self._make_icon_button("edit.png", "Replace image")
+        buttons.setSpacing(6)
+        edit_button = self._button("Replace", "edit.svg")
+        edit_button.setAccessibleName(f"Replace {name}")
         edit_button.clicked.connect(lambda _checked=False, row=image, tile=frame: self.replace_image(row, tile))
-        buttons.addWidget(edit_button)
-        delete_button = self._make_icon_button("trash.png", "Delete image")
+        buttons.addWidget(edit_button, 1)
+        delete_button = self._button("Delete", "trash.svg", "#ffbdc1")
+        delete_button.setObjectName("delete")
+        delete_button.setAccessibleName(f"Delete {name}")
         delete_button.clicked.connect(lambda _checked=False, row=image: self.delete_image(row))
         buttons.addWidget(delete_button)
         layout.addLayout(buttons)
         self._frames[image["id"]] = frame
-        return frame
-
-    def _make_upload_tile(self):
-        self.upload_button = QPushButton()
-        self.upload_button.setIcon(QIcon(os.path.join(self._icons_dir(), "upload.png")))
-        self.upload_button.setIconSize(QSize(36, 36))
-        self.upload_button.setFixedSize(170, 182)
-        self.upload_button.setToolTip("Upload showcase image")
-        self.upload_button.setStyleSheet(
-            f"""
-            QPushButton {{
-                background-color: {BACKGROUND_COLOR.name()};
-                border: 1px solid #777;
-                border-radius: 6px;
-            }}
-            QPushButton:hover {{
-                background-color: {CARD_BACKGROUND.name()};
-                border-color: #aaa;
-            }}
-            """
-        )
-        self.upload_button.clicked.connect(self.upload_image)
-        return self.upload_button
 
     def reload_images(self):
+        images = self.db_manager.get_version_images(self.version_id)
+        was_empty = not self._frames
         # A rebuilt grid invalidates all pending callbacks to its old preview labels.
         self._preview_targets.clear()
+        for frame in self._frames.values():
+            frame.hide()
+            frame.deleteLater()
         self._frames.clear()
-        while self.grid.count():
-            item = self.grid.takeAt(0)
-            widget = item.widget()
-            if widget:
-                widget.deleteLater()
 
-        images = self.db_manager.get_version_images(self.version_id)
-        for index, image in enumerate(images):
-            self.grid.addWidget(self._make_image_tile(image), index // 4, index % 4)
-        upload_index = len(images)
-        self.grid.addWidget(self._make_upload_tile(), upload_index // 4, upload_index % 4)
-        self.grid.setRowStretch((upload_index // 4) + 1, 1)
+        full = len(images) >= self.MAX_IMAGES
+        self.count_label.setText(f"{len(images)} / {self.MAX_IMAGES}")
+        self.upload_button.setEnabled(not full)
+        self.upload_button.setToolTip("Image limit reached" if full else "Add a PNG or JPEG file")
+        self.hint.setText("Image limit reached. Delete an image to add another."
+                          if full else "PNG or JPEG  ·  Changes are saved immediately.")
+        for image in images:
+            self._make_image_tile(image)
+        self._columns = 0
+        self._arrange_tiles(self.scroll.viewport().width())
+        self.empty.setVisible(not images)
+        self.scroll.setVisible(bool(images))
+        if was_empty and images and self.isVisible():
+            self._size_to_gallery()
 
     def _select_image(self):
         return QFileDialog.getOpenFileName(
@@ -280,10 +399,18 @@ class ImageManagerDialog(QDialog):
             self._remove_if_unreferenced(old_image.get("local_path"))
         try:
             self.reload_images()
+            if image_id is None:
+                QTimer.singleShot(0, self._show_last_image)
         except Exception as error:
             self._log_error(f"Showcase image list could not be refreshed: {error}")
             QMessageBox.warning(self, "Image refresh failed", str(error))
         self.accepted_image_change()
+
+    def _show_last_image(self):
+        # Update the scroll range before jumping to a newly created row.
+        self.scroll.widget().adjustSize()
+        bar = self.scroll.verticalScrollBar()
+        bar.setValue(bar.maximum())
 
     def closeEvent(self, event):
         self._preview_targets.clear()

@@ -3,6 +3,7 @@ from PyQt5.QtWidgets import (
     QWidget, QVBoxLayout, QSplitter, QStackedWidget, QStatusBar, QToolButton
 )
 from PyQt5.QtCore import Qt, QTimer
+from ui_components import ModelCard
 from constants import PRIMARY_COLOR, BACKGROUND_COLOR, SECONDARY_TEXT
 from window_parts.toolbar_builder import ToolbarBuilder
 from window_parts.left_panel_builder import LeftPanelBuilder
@@ -14,6 +15,14 @@ from window_parts.downloaded_explorer_panel import DownloadedExplorerBuilder
 
 
 class UiMixin:
+    model_card_class = ModelCard
+    toolbar_builder = ToolbarBuilder
+    left_panel_builder = LeftPanelBuilder
+    details_panel_builder = DetailsPanelBuilder
+    welcome_panel_builder = WelcomePanelBuilder
+    details_width = 660
+    divider_color = PRIMARY_COLOR.name()
+
     def init_ui(self):
         central_widget = QWidget()
         self.setCentralWidget(central_widget)
@@ -21,7 +30,7 @@ class UiMixin:
         main_layout.setContentsMargins(0, 0, 0, 0)
         main_layout.setSpacing(0)
 
-        ToolbarBuilder(self).build()
+        self.toolbar_builder(self).build()
 
         self.status_bar = QStatusBar()
         self.setStatusBar(self.status_bar)
@@ -30,24 +39,24 @@ class UiMixin:
             QStatusBar {{
                 background-color: {BACKGROUND_COLOR.name()};
                 color: {SECONDARY_TEXT.name()};
-                border-top: 1px solid {PRIMARY_COLOR.name()};
+                border-top: 1px solid {self.divider_color};
             }}
             """
         )
 
         splitter = QSplitter(Qt.Horizontal)
-        splitter.setStyleSheet(f"QSplitter::handle {{ background-color: {PRIMARY_COLOR.name()}; }}")
+        splitter.setStyleSheet(f"QSplitter::handle {{ background-color: {self.divider_color}; }}")
         self.splitter = splitter
         main_layout.addWidget(splitter)
 
-        LeftPanelBuilder(self).build(splitter)
+        self.left_panel_builder(self).build(splitter)
 
         self.right_panel = QStackedWidget()
         self.right_panel.setStyleSheet(
             f"""
             QStackedWidget {{
                 background-color: {BACKGROUND_COLOR.name()};
-                border-left: 1px solid {PRIMARY_COLOR.name()};
+                border-left: 1px solid {self.divider_color};
             }}
             """
         )
@@ -57,11 +66,11 @@ class UiMixin:
         self.create_download_manager_panel()
         self.create_history_panel()
         self.create_downloaded_explorer_panel()
-        WelcomePanelBuilder(self).build()
+        self.welcome_panel_builder(self).build()
 
         splitter.setSizes([400, 800])
         try:
-            fixed_width = 660
+            fixed_width = self.details_width
             self._right_panel_restore_width = fixed_width
             self._details_panel_hidden = False
             self.right_panel.setMinimumWidth(fixed_width)
@@ -93,7 +102,7 @@ class UiMixin:
         self.details_panel_reopen_button.setStyleSheet(
             f"""
             QToolButton {{
-                background-color: {PRIMARY_COLOR.name()};
+                background-color: {self.divider_color};
                 color: white;
                 border: 1px solid {BACKGROUND_COLOR.name()};
                 border-radius: 20px;
@@ -116,7 +125,7 @@ class UiMixin:
             self.right_panel.setCurrentIndex(0)
 
     def create_model_details_panel(self):
-        DetailsPanelBuilder(self).build()
+        self.details_panel_builder(self).build()
 
     def create_download_manager_panel(self):
         DownloadsPanelBuilder(self).build()

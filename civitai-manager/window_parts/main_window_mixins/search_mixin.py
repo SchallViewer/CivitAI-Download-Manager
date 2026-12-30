@@ -1,6 +1,5 @@
 # search_mixin.py
 from PyQt5.QtWidgets import QMessageBox
-from ui_components import ModelCard
 
 
 class SearchMixin:
@@ -75,7 +74,7 @@ class SearchMixin:
 
     def add_models_to_grid(self, models):
         for model in models:
-            card = ModelCard(model)
+            card = self.model_card_class(model)
             card.clicked.connect(lambda checked, m=model: self.show_model_details(m))
             self.model_cards.append(card)
 
