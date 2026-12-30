@@ -138,8 +138,8 @@ class DownloadedManagerLazyRenderingTests(unittest.TestCase):
             timeout.stop()
         self.assertTrue(release.is_set())
         self.assertNotEqual(threads, [gui_thread])
-        self.assertEqual(card.pixmap().size().width(), 220)
-        self.assertEqual(card.pixmap().size().height(), 110)
+        self.assertEqual(card.pixmap().size().width(), 300)
+        self.assertEqual(card.pixmap().size().height(), 150)
 
     def test_oldest_sort_orders_by_creation_date_and_keeps_missing_dates_last(self):
         models = [
@@ -238,6 +238,7 @@ class DownloadedManagerLazyRenderingTests(unittest.TestCase):
             for start in (28, 56):
                 self.scrollbar.setValue(((start + 28) // 4) * 315 - 600)
                 self.manager.load_more_downloaded_models_if_needed()
+                self.render_until_paused()
                 self.assertEqual(self.manager._window_start, start)
                 self.assertLessEqual(len(self.main.model_cards), 56)
                 self.assertEqual(len(self.manager._card_cache), 28)
@@ -245,9 +246,11 @@ class DownloadedManagerLazyRenderingTests(unittest.TestCase):
             cached = self.manager._card_cache[28]
             self.scrollbar.setValue(56 // 4 * 315)
             self.manager.load_more_downloaded_models_if_needed()
+            self.render_until_paused()
             self.assertIs(self.main.model_cards[0], cached)
             self.scrollbar.setValue(0)
             self.manager.load_more_downloaded_models_if_needed()
+            self.render_until_paused()
             self.assertEqual(self.main.model_cards[0].model_data, first.model_data)
             self.assertIsNot(self.main.model_cards[0], first)
 
