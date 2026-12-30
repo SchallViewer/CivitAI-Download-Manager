@@ -45,6 +45,12 @@ class SearchViewMixin:
 
     def show_search_panel(self):
         print("DEBUG: show_search_panel called - switching to search explorer")
+        if getattr(self, "current_left_view", None) == "downloaded":
+            self.lazy_downloaded_rendering = False
+            self.progressive_render_timer.stop()
+            self.downloaded_manager.reset_card_window()
+            self.clear_model_grid()
+            self.filtered_models_queue = []
         current_model_id = None
         current_version_id = None
         try:

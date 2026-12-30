@@ -10,6 +10,7 @@ Desktop application for brownsing, downloading and managing Checkpoints, LoRA's 
 The main focus of this project is to make a way to manage and visualize your models, keeping their trigger words and useful descriptions. 
 Everything is saved and being saved locally. The API Key is saved using **Windows Credential Manager**, and is used to interact with the site (Some models requires the user to be logged before downloading). 
 
+
 ## Features
 
 ### Search Explorer

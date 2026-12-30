@@ -92,6 +92,55 @@ class FakeCombo:
 
 
 class DownloadedManagerLazyRenderingTests(unittest.TestCase):
+    def test_thumbnail_decode_allows_gui_events_before_delivery(self):
+        import tempfile
+        from pathlib import Path
+        from threading import Event, get_ident
+
+        from PyQt5.QtCore import QEventLoop, Qt, QTimer
+        from PyQt5.QtGui import QImage, QImageReader
+        from PyQt5.QtWidgets import QApplication, QLabel
+        from window_parts.downloaded_manager import ThumbnailLoader
+
+        app = QApplication.instance() or QApplication([])
+        loader = ThumbnailLoader()
+        card = QLabel()
+        card.set_image = card.setPixmap
+        gui_thread = get_ident()
+        threads = []
+        entered = Event()
+        release = Event()
+        loop = QEventLoop()
+        loader.finished.connect(loop.quit, Qt.QueuedConnection)
+
+        def slow_reader(path):
+            threads.append(get_ident())
+            entered.set()
+            release.wait(2)
+            return QImageReader(path)
+
+        heartbeat = QTimer()
+        heartbeat.timeout.connect(lambda: release.set() if entered.is_set() else None)
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / "large.png")
+            image = QImage(1200, 600, QImage.Format_RGB32)
+            image.fill(Qt.red)
+            self.assertTrue(image.save(path))
+            timeout = QTimer()
+            timeout.setSingleShot(True)
+            timeout.timeout.connect(loop.quit)
+            with patch("window_parts.downloaded_manager.QImageReader", slow_reader):
+                heartbeat.start(5)
+                timeout.start(4000)
+                loader.request(card, path)
+                loop.exec_()
+            heartbeat.stop()
+            timeout.stop()
+        self.assertTrue(release.is_set())
+        self.assertNotEqual(threads, [gui_thread])
+        self.assertEqual(card.pixmap().size().width(), 220)
+        self.assertEqual(card.pixmap().size().height(), 110)
+
     def test_oldest_sort_orders_by_creation_date_and_keeps_missing_dates_last(self):
         models = [
             ("newer", {"createdAt": "2024-02-01"}),
@@ -165,6 +214,42 @@ class DownloadedManagerLazyRenderingTests(unittest.TestCase):
 
         self.assertEqual(len(self.main.model_cards), 56)
         self.assertEqual(len(self.main.filtered_models_queue), 45)
+
+    def test_scroll_windows_reuse_then_evict_cards_and_recover_the_first_page(self):
+        from PyQt5.QtCore import QMargins
+
+        self.main.model_grid_layout = Mock()
+        self.main.model_grid_layout.count.return_value = 0
+        self.main.model_grid_layout.contentsMargins.return_value = QMargins(5, 5, 5, 5)
+        self.main.model_grid_layout.verticalSpacing.return_value = 15
+        self.main.scroll_area.viewport = lambda: Mock(height=lambda: 600)
+
+        def make_card(data):
+            return Mock(model_data=data, height=lambda: 300)
+
+        self.manager.filter_downloaded_models()
+        with patch("window_parts.downloaded_manager.ModelCard", side_effect=make_card):
+            self.render_until_paused()
+            self.scrollbar.setValue(self.scrollbar.maximum())
+            self.manager.load_more_downloaded_models_if_needed()
+            self.scrollbar.setValue(0)
+            self.render_until_paused()
+            first = self.main.model_cards[0]
+            for start in (28, 56):
+                self.scrollbar.setValue(((start + 28) // 4) * 315 - 600)
+                self.manager.load_more_downloaded_models_if_needed()
+                self.assertEqual(self.manager._window_start, start)
+                self.assertLessEqual(len(self.main.model_cards), 56)
+                self.assertEqual(len(self.manager._card_cache), 28)
+            first.deleteLater.assert_called_once()
+            cached = self.manager._card_cache[28]
+            self.scrollbar.setValue(56 // 4 * 315)
+            self.manager.load_more_downloaded_models_if_needed()
+            self.assertIs(self.main.model_cards[0], cached)
+            self.scrollbar.setValue(0)
+            self.manager.load_more_downloaded_models_if_needed()
+            self.assertEqual(self.main.model_cards[0].model_data, first.model_data)
+            self.assertIsNot(self.main.model_cards[0], first)
 
     def test_libraries_of_100_models_keep_existing_full_rendering(self):
         self.main._left_agg_downloaded.pop("model_100")

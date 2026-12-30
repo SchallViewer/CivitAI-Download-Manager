@@ -492,6 +492,10 @@ class SearchManager:
         main = self.main_window
         try:
             columns = main.compute_columns()
+            manager = getattr(main, 'downloaded_manager', None)
+            if getattr(manager, '_grid_margins', None) is not None and main.model_cards:
+                manager.layout_card_window(columns)
+                return
             for i, card in enumerate(main.model_cards):
                 row = i // columns
                 col = i % columns
