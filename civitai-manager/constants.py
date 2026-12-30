@@ -26,7 +26,7 @@ class MainTag(Enum):
     FANTASY = "Fantasy"
 
 # Civitai color palette
-PRIMARY_COLOR = QColor("#7e57c2")  # Deep purple
+PRIMARY_COLOR = QColor("#784BBC")  # Deep purple
 SECONDARY_COLOR = QColor("#03dac5")  # Teal
 BACKGROUND_COLOR = QColor("#121212")  # Dark background
 CARD_BACKGROUND = QColor("#1e1e1e")  # Card background
