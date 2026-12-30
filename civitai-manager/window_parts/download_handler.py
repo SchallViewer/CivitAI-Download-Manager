@@ -1,6 +1,7 @@
 # download_handler.py - Download functionality and file management
 import os
 import shutil
+from collections import Counter
 from typing import Dict, List, Any
 from PyQt5.QtWidgets import QMessageBox, QDialog
 from PyQt5.QtCore import QTimer, Qt
@@ -164,37 +165,18 @@ class DownloadHandler:
                     custom_tags.append(p)
         
         primary_tag = getattr(main, '_current_primary_tag', '') or ''
-        
-        # Get tag alias for filename
-        def get_tag_alias(tag: str) -> str:
-            """Get the filename alias for a priority tag from settings"""
-            try:
-                if not tag:
-                    return tag
-                    
-                # Get priority tags and aliases from settings
-                pri_raw = main.settings_manager.get("priority_tags", "") or ""
-                ali_raw = main.settings_manager.get("tag_aliases", "") or ""
-                priority_tags = [t.strip() for t in pri_raw.split(',') if t.strip()]
-                alias_tags = [t.strip() for t in ali_raw.split(',') if t.strip()]
-                
-                # Find the tag in priority list and return corresponding alias
-                tag_lower = tag.lower()
-                for i, priority_tag in enumerate(priority_tags):
-                    if priority_tag.lower() == tag_lower:
-                        if i < len(alias_tags):
-                            return alias_tags[i]
-                        break
-                
-                # Fallback to original tag if no alias found
-                return tag
-            except Exception:
-                return tag
+        if not primary_tag:
+            primary_tag = main.settings_manager.select_main_tag(
+                (main.current_model or {}).get('tags')
+            ) or ''
+        primary_tag = main.settings_manager.resolve_main_tag(primary_tag)
         
         # Create download tasks
         pending_downloads = []
         required_bytes_total = 0
-        unknown_size_count = 0
+        model_id = main.current_model.get('id')
+        version_id = main.current_version.get('id')
+        source_name_counts = Counter(file.get('name') for file in files_list)
 
         def _extract_size_bytes(file_entry):
             try:
@@ -206,36 +188,46 @@ class DownloadHandler:
             return None
 
         for f in selected_files:
-            base_fname = f"{self.utils.sanitize_filename(model_name)} - {self.utils.sanitize_filename(version_name)}"
-            parts = [base_fname]
-            if primary_tag:
-                tag_alias = get_tag_alias(primary_tag)
-                parts.append(self.utils.sanitize_filename(tag_alias))
-            for ct in custom_tags:
-                parts.append(self.utils.sanitize_filename(ct))
-            extension = os.path.splitext(os.path.basename(f.get('name') or ''))[1]
-            fname = " - ".join(parts) + extension
+            source_name = f.get('name') or ''
+            hashes = f.get('hashes')
+            file_sha256 = (
+                hashes.get('SHA256') or hashes.get('sha256')
+                if isinstance(hashes, dict) else None
+            )
+            fname = self.utils.build_download_filename(
+                model_name, version_name, source_name, custom_tags,
+                destination_dir=download_dir,
+                file_identity=(model_id, version_id, f.get('id') or file_sha256),
+            )
 
             save_path = os.path.join(download_dir, fname)
 
             try:
-                model_id = main.current_model.get('id')
-                version_id = main.current_version.get('id')
                 if main.db_manager.is_model_downloaded(model_id, version_id, file_path=save_path):
+                    continue
+                legacy_name = self.utils.build_download_filename(
+                    model_name, version_name, source_name, custom_tags,
+                    destination_dir=download_dir, legacy=True,
+                )
+                legacy_path = os.path.join(download_dir, legacy_name)
+                legacy_source_name = source_name if source_name_counts[source_name] == 1 else None
+                if (legacy_source_name or file_sha256) and os.path.isfile(legacy_path) and main.db_manager.is_model_downloaded(
+                    model_id, version_id, file_path=legacy_path,
+                    original_file_name=legacy_source_name, file_sha256=file_sha256,
+                ):
                     continue
             except Exception:
                 pass
 
             size_bytes = _extract_size_bytes(f)
-            if size_bytes is None:
-                unknown_size_count += 1
-            else:
+            if size_bytes is not None:
                 required_bytes_total += size_bytes
 
             pending_downloads.append({
                 'file': f,
                 'fname': fname,
                 'save_path': save_path,
+                'file_sha256': file_sha256,
             })
 
         if pending_downloads and required_bytes_total > 0:
@@ -287,16 +279,6 @@ class DownloadHandler:
 
             url = f.get('downloadUrl')
             
-            # Prepare file metadata
-            original_name = f.get('name') or fname
-            file_sha256 = None
-            try:
-                hashes = f.get('hashes') if isinstance(f, dict) else None
-                if isinstance(hashes, dict):
-                    file_sha256 = hashes.get('SHA256') or hashes.get('sha256')
-            except Exception:
-                pass
-            
             # Create download task
             task = DownloadTask(
                 fname,
@@ -306,13 +288,14 @@ class DownloadHandler:
                 model_data=main.current_model,
                 version=main.current_version
             )
-            task.original_file_name = original_name
-            task.file_sha256 = file_sha256
+            task.original_file_name = f.get('name') or fname
+            task.original_file_id = f.get('id')
+            task.file_sha256 = pending['file_sha256']
             task.primary_tag = primary_tag
             
             try:
-                main.download_manager.add_download(task)
-                any_added = True
+                if main.download_manager.add_download(task):
+                    any_added = True
             except Exception:
                 pass
         

@@ -81,6 +81,7 @@ class ProgressiveRenderer(QObject):
     def _render_next_batch(self):
         """Render the next batch of model cards."""
         main = self.main_window
+        main._ensure_model_grid_layout()
         utils = main.search_manager.utils
         
         # Calculate batch end
@@ -90,7 +91,7 @@ class ProgressiveRenderer(QObject):
         for i in range(self.render_index, batch_end):
             model = self.pending_models[i]
             try:
-                card = ModelCard(model)
+                card = getattr(main, 'model_card_class', ModelCard)(model)
                 card.clicked.connect(main.show_model_details)
                 
                 # Set card image
@@ -128,7 +129,7 @@ class ProgressiveRenderer(QObject):
         """Update grid layout only for newly added cards."""
         main = self.main_window
         try:
-            columns = 4  # Fixed number of columns
+            columns = main.compute_columns()
             total_cards = len(main.model_cards)
             
             # Only layout the new cards
@@ -424,6 +425,9 @@ class SearchManager:
         """Load more models if scrolled near bottom (with debouncing)."""
         main = self.main_window
         try:
+            if getattr(main, '_relayout_in_progress', False):
+                return
+
             # Only trigger for search view
             if getattr(main, 'current_left_view', 'search') != 'search':
                 return
@@ -487,7 +491,11 @@ class SearchManager:
         """Arrange model cards in grid layout."""
         main = self.main_window
         try:
-            columns = 4  # Fixed number of columns
+            columns = main.compute_columns()
+            manager = getattr(main, 'downloaded_manager', None)
+            if getattr(manager, '_grid_margins', None) is not None and main.model_cards:
+                manager.layout_card_window(columns)
+                return
             for i, card in enumerate(main.model_cards):
                 row = i // columns
                 col = i % columns

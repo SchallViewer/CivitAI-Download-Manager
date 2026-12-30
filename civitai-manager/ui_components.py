@@ -140,14 +140,27 @@ class CheckableTreeFilter(QPushButton):
         self._popup.show()
 
 
+# Largest portrait slot, matching the 120,000-pixel showcase budget.
+SHOWCASE_SIZE = QSize(300, 400)
+
+
+def fit_showcase(pixmap, bounds):
+    if pixmap.width() <= bounds.width() and pixmap.height() <= bounds.height():
+        return pixmap
+    return pixmap.scaled(bounds, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+
+
 class ModelCard(QFrame):
     clicked = pyqtSignal(object)
     
     def __init__(self, model_data, parent=None):
         super().__init__(parent)
         self.model_data = model_data
-        self.setFixedSize(240, 300)
         self.setCursor(Qt.PointingHandCursor)
+        self.init_ui()
+
+    def init_ui(self):
+        self.setFixedSize(240, 300)
         self.setStyleSheet(f"""
             ModelCard {{
                 border: 1px solid {QColor("#444").name()};
@@ -159,9 +172,6 @@ class ModelCard(QFrame):
                 border-color: #666;
             }}
         """)
-        self.init_ui()
-    
-    def init_ui(self):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(10, 10, 10, 10)
         layout.setSpacing(8)
@@ -293,7 +303,7 @@ class ModelCard(QFrame):
             self.image_label.setText("")
             if pixmap and not pixmap.isNull():
                 self.image_label.setPixmap(
-                    pixmap.scaled(220, 180, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+                    fit_showcase(pixmap, self.image_label.size())
                 )
         except Exception:
             # Fallback: leave placeholder text

@@ -1,6 +1,7 @@
 import os
 import requests
 import math
+import tempfile
 from PyQt5.QtCore import QObject, pyqtSignal, QRunnable, QThreadPool, QTimer, Qt
 from PyQt5.QtGui import QImage
 from image_storage import get_model_images_dir
@@ -116,7 +117,7 @@ def get_debug_log_path():
     return _LOG_PATH
 
 class DownloadSignals(QObject):
-    progress = pyqtSignal(str, int, int)  # file_name, received, total
+    progress = pyqtSignal(str, 'qint64', 'qint64')  # file_name, received, total
     completed = pyqtSignal(str, str, float)  # file_name, file_path, file_size
     error = pyqtSignal(str, str)  # file_name, error_message
 
@@ -142,138 +143,115 @@ class PostProcessTask(QRunnable):
             
             # Record download to database if metadata available
             if hasattr(self, 'db_manager') and self.model_data and self.version and self.file_path:
-                # file_size is passed in MB
+                model_id = self.model_data.get('id')
+                version_id = self.version.get('id')
+
+                file_metadata = {
+                    'file_sha256': self.task_metadata.get('file_sha256'),
+                    'original_file_name': self.task_metadata.get('original_file_name'),
+                }
+                metadata_saved = self.db_manager.save_downloaded_model(
+                    self.model_data, self.version, file_path=self.file_path,
+                    original_file_id=self.task_metadata.get('original_file_id'),
+                    **file_metadata,
+                )
+                if not metadata_saved:
+                    self.db_manager.record_download(
+                        self.model_data, self.version, self.file_path, self.file_size,
+                        status="Failed", primary_tag=self.task_metadata.get('primary_tag'),
+                        **file_metadata,
+                    )
+                    raise RuntimeError("Could not save model metadata. The file is on disk.")
+
+                if not self.db_manager.is_model_downloaded(
+                    model_id, version_id, file_path=self.file_path,
+                ):
+                    recorded = self.db_manager.record_download(
+                        self.model_data, self.version, self.file_path, self.file_size,
+                        status="Completed", primary_tag=self.task_metadata.get('primary_tag'),
+                        **file_metadata,
+                    )
+                    if not recorded:
+                        raise RuntimeError("Could not save download history. The file is on disk.")
+
+                # Save preview images (up to 5) for THIS VERSION under a per-model folder
                 try:
-                    model_id = self.model_data.get('id')
-                    version_id = self.version.get('id')
+                    imgs = []
+                    seen = set()
 
-                    # Persist model, version, and every API file before writing history.
-                    # This guarantees the normalized rows exist before downloads is marked complete.
-                    try:
-                        metadata_saved = self.db_manager.save_downloaded_model(
-                            self.model_data,
-                            self.version,
-                            image_paths=None,
-                            file_path=self.file_path,
-                            file_sha256=self.task_metadata.get('file_sha256'),
-                            original_file_name=self.task_metadata.get('original_file_name'),
-                        )
-                    except Exception as e:
-                        metadata_saved = False
-                        _append_log(f"PostProcessTask.run: save_downloaded_model failed: {e}")
-
-                    if not metadata_saved:
-                        self.db_manager.record_download(
-                            self.model_data,
-                            self.version,
-                            self.file_path,
-                            self.file_size,
-                            status="Failed",
-                            original_file_name=self.task_metadata.get('original_file_name'),
-                            file_sha256=self.task_metadata.get('file_sha256'),
-                            primary_tag=self.task_metadata.get('primary_tag'),
-                        )
-                        _append_log("PostProcessTask.run: metadata persistence failed; download not marked Complete")
-                    else:
-                        try:
-                            if not self.db_manager.is_model_downloaded(model_id, version_id, file_path=self.file_path):
-                                self.db_manager.record_download(
-                                    self.model_data,
-                                    self.version,
-                                    self.file_path,
-                                    self.file_size,
-                                    status="Completed",
-                                    original_file_name=self.task_metadata.get('original_file_name'),
-                                    file_sha256=self.task_metadata.get('file_sha256'),
-                                    primary_tag=self.task_metadata.get('primary_tag'),
-                                )
-                            else:
-                                _append_log(f"PostProcessTask.run: skipping duplicate Completed entry for {model_id}/{version_id}")
-                        except Exception as e:
-                            _append_log(f"PostProcessTask.run: record_download failed: {e}")
-
-                    # Save preview images (up to 5) for THIS VERSION under a per-model folder
-                    try:
-                        imgs = []
-                        seen = set()
-
-                        def _is_video(u: str) -> bool:
-                            if not u or not isinstance(u, str):
-                                return False
-                            low = u.lower()
-                            for ext in ('.mp4', '.webm', '.mov', '.mkv', '.avi'):
-                                if low.endswith(ext) or ext in low:
-                                    return True
+                    def _is_video(u: str) -> bool:
+                        if not u or not isinstance(u, str):
                             return False
+                        low = u.lower()
+                        for ext in ('.mp4', '.webm', '.mov', '.mkv', '.avi'):
+                            if low.endswith(ext) or ext in low:
+                                return True
+                        return False
 
-                        def add_url(u):
-                            if not u or not isinstance(u, str) or _is_video(u):
-                                return
-                            if u in seen:
-                                return
-                            seen.add(u)
-                            imgs.append(u)
+                    def add_url(u):
+                        if not u or not isinstance(u, str) or _is_video(u):
+                            return
+                        if u in seen:
+                            return
+                        seen.add(u)
+                        imgs.append(u)
 
-                        # Prefer images from the exact version being downloaded
-                        for img in (self.version.get('images') or []):
-                            if isinstance(img, dict):
-                                add_url(img.get('url') or img.get('thumbnail'))
-                            else:
-                                add_url(str(img))
+                    # Prefer images from the exact version being downloaded
+                    for img in (self.version.get('images') or []):
+                        if isinstance(img, dict):
+                            add_url(img.get('url') or img.get('thumbnail'))
+                        else:
+                            add_url(str(img))
+                        if len(imgs) >= 5:
+                            break
+
+                    # Fallback to model-level gallery only if version has no images
+                    if not imgs:
+                        for key in ('images', 'gallery', 'modelImages'):
+                            for img in (self.model_data.get(key) or []):
+                                if isinstance(img, dict):
+                                    add_url(img.get('url') or img.get('thumbnail'))
+                                else:
+                                    add_url(str(img))
+                                if len(imgs) >= 5:
+                                    break
                             if len(imgs) >= 5:
                                 break
 
-                        # Fallback to model-level gallery only if version has no images
-                        if not imgs:
-                            for key in ('images', 'gallery', 'modelImages'):
-                                for img in (self.model_data.get(key) or []):
-                                    if isinstance(img, dict):
-                                        add_url(img.get('url') or img.get('thumbnail'))
-                                    else:
-                                        add_url(str(img))
-                                    if len(imgs) >= 5:
-                                        break
-                                if len(imgs) >= 5:
-                                    break
+                    # Compute per-model images directory under the model's download directory
+                    saved_paths = []
+                    if imgs:
+                        model_name = self.model_data.get('name', 'model')
+                        model_id = self.model_data.get('id')
+                        images_dir = get_model_images_dir(model_name, model_id)
+                        os.makedirs(images_dir, exist_ok=True)
 
-                        # Compute per-model images directory under the model's download directory
-                        saved_paths = []
-                        if imgs:
-                            model_name = self.model_data.get('name', 'model')
-                            model_id = self.model_data.get('id')
-                            images_dir = get_model_images_dir(model_name, model_id)
-                            os.makedirs(images_dir, exist_ok=True)
-
-                            for i, url in enumerate(imgs[:5]):
-                                try:
-                                    r = requests.get(url, timeout=20)
+                        for i, url in enumerate(imgs[:5]):
+                            try:
+                                with requests.get(url, timeout=20) as r:
                                     if r.status_code == 200:
                                         ext = os.path.splitext(url.split('?')[0])[1] or '.jpg'
                                         img_path = os.path.join(images_dir, f"v{version_id}_img_{i+1}{ext}")
-                                        # Resize (<=1.1MP), strip metadata, and save
-                                        _process_and_write_image_bytes(r.content, img_path, ext)
+                                        with tempfile.TemporaryDirectory(dir=images_dir) as staging_dir:
+                                            staging_path = os.path.join(staging_dir, f"preview{ext}")
+                                            _process_and_write_image_bytes(r.content, staging_path, ext)
+                                            os.replace(staging_path, img_path)
                                         saved_paths.append(img_path)
-                                except Exception:
-                                    continue
+                            except Exception:
+                                continue
 
-                        # Persist full metadata and saved image paths (upsert)
-                        try:
-                            if hasattr(self, 'db_manager'):
-                                # save_downloaded_model will upsert existing entries
-                                self.db_manager.save_downloaded_model(
-                                    self.model_data,
-                                    self.version,
-                                    image_paths=saved_paths,
-                                    file_path=self.file_path,
-                                    file_sha256=self.task_metadata.get('file_sha256'),
-                                    original_file_name=self.task_metadata.get('original_file_name'),
-                                )
-                        except Exception as e:
-                            _append_log(f"PostProcessTask.run: save_downloaded_model failed: {e}")
+                    # Persist full metadata and saved image paths (upsert)
+                    try:
+                        if saved_paths:
+                            self.db_manager.save_downloaded_model(
+                                self.model_data,
+                                self.version,
+                                image_paths=saved_paths,
+                            )
                     except Exception as e:
-                        _append_log(f"PostProcessTask.run: image saving failed: {e}")
+                        _append_log(f"PostProcessTask.run: save_downloaded_model failed: {e}")
                 except Exception as e:
-                    _append_log(f"PostProcessTask.run: unexpected error: {e}")
+                    _append_log(f"PostProcessTask.run: image saving failed: {e}")
                     
             _append_log(f"PostProcessTask.run: completed post-processing for '{file_name}'")
             self.signals.finished.emit(file_name)
@@ -297,7 +275,14 @@ class DownloadTask(QRunnable):
         self.version = version
     
     def run(self):
+        part_path = None
+        response = None
         try:
+            if self.is_cancelled:
+                return
+            if os.path.lexists(self.save_path):
+                raise FileExistsError(f"Destination already exists: {self.save_path}")
+
             print(f"DownloadTask.run: starting download '{self.file_name}' from {self.url}")
             headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
             response = requests.get(self.url, headers=headers, stream=True, timeout=30)
@@ -305,47 +290,47 @@ class DownloadTask(QRunnable):
             
             total_size = int(response.headers.get('content-length', 0))
             downloaded = 0
-            file_size = total_size
+            directory = os.path.dirname(os.path.abspath(self.save_path))
+            os.makedirs(directory, exist_ok=True)
+            with tempfile.NamedTemporaryFile(
+                mode='wb', dir=directory, prefix='.download-', suffix='.part', delete=False,
+            ) as stream:
+                part_path = stream.name
+                for chunk in response.iter_content(chunk_size=8192):
+                    if self.is_cancelled:
+                        return
+                    stream.write(chunk)
+                    downloaded += len(chunk)
+                    self.signals.progress.emit(self.file_name, downloaded, total_size)
+
+            if self.is_cancelled:
+                return
+            if total_size > 0 and downloaded != total_size:
+                raise IOError(
+                    f"Incomplete download: received {downloaded} of {total_size} bytes"
+                )
             
-            os.makedirs(os.path.dirname(self.save_path), exist_ok=True)
-            
-            try:
-                with open(self.save_path, 'wb') as f:
-                    for chunk in response.iter_content(chunk_size=8192):
-                        if self.is_cancelled:
-                            print(f"DownloadTask.run: cancelled '{self.file_name}', removing partial file")
-                            f.close()  # Close file before attempting to remove it
-                            try:
-                                os.remove(self.save_path)
-                                print(f"DownloadTask.run: successfully removed partial file '{self.save_path}'")
-                            except Exception as e:
-                                print(f"DownloadTask.run: failed to remove partial file '{self.save_path}': {e}")
-                            return
-                        
-                        f.write(chunk)
-                        downloaded += len(chunk)
-                        progress = int((downloaded / total_size) * 100) if total_size > 0 else 0
-                        self.signals.progress.emit(self.file_name, downloaded, total_size)
-            except Exception as e:
-                # If any error occurs during download, clean up partial file
-                try:
-                    if os.path.exists(self.save_path):
-                        os.remove(self.save_path)
-                        print(f"DownloadTask.run: cleaned up partial file after error: '{self.save_path}'")
-                except Exception:
-                    pass
-                raise e  # Re-raise the original exception
-            
-            self.signals.completed.emit(self.file_name, self.save_path, file_size / 1024 / 1024)
+            # Publish atomically without replacing a file created during the transfer.
+            if os.name == 'nt':
+                os.rename(part_path, self.save_path)
+                part_path = None
+            else:
+                os.link(part_path, self.save_path)
+            self.signals.completed.emit(self.file_name, self.save_path, downloaded / 1024 / 1024)
         except Exception as e:
-            # Ensure partial file cleanup on any error
+            if not self.is_cancelled:
+                self.signals.error.emit(self.file_name, str(e))
+        finally:
+            if part_path is not None:
+                try:
+                    os.remove(part_path)
+                except OSError as error:
+                    _append_log(f"Could not clean up partial download '{part_path}': {error}")
             try:
-                if hasattr(self, 'save_path') and os.path.exists(self.save_path):
-                    os.remove(self.save_path)
-                    print(f"DownloadTask.run: cleaned up partial file after exception: '{self.save_path}'")
+                if response is not None:
+                    response.close()
             except Exception:
                 pass
-            self.signals.error.emit(self.file_name, str(e))
     
     def cancel(self):
         self.is_cancelled = True
@@ -357,6 +342,7 @@ class DownloadManager(QObject):
     download_file_completed = pyqtSignal(str)  # file_name - model file downloaded
     download_gathering_images = pyqtSignal(str)  # file_name - gathering images
     download_fully_completed = pyqtSignal(str)  # file_name - everything done
+    download_failed = pyqtSignal(str, str)  # file_name, error_message
 
     def __init__(self, db_manager):
         super().__init__()
@@ -367,266 +353,87 @@ class DownloadManager(QObject):
         self.queued_downloads = []
         self.download_tasks = {}
         self.download_status = {}  # Track download phases: 'downloading', 'gathering_images', 'completed'
+        self.shutting_down = False
+        self.post_process_tasks = set()
     
     def add_download(self, task):
+        if self.shutting_down:
+            _append_log(f"add_download: rejected '{task.file_name}' because shutdown has started")
+            return False
+        # The UI tracks tasks by name, and the destination must also have one owner.
+        destination = os.path.normcase(os.path.abspath(task.save_path))
+        if task.file_name in self.download_status or any(
+            other.file_name == task.file_name
+            or os.path.normcase(os.path.abspath(other.save_path)) == destination
+            for other in self.active_downloads + self.queued_downloads
+        ):
+            _append_log(f"add_download: duplicate file or destination, skipping '{task.file_name}'")
+            return False
         print(f"DownloadManager.add_download: received task '{task.file_name}'")
         _append_log(f"add_download: received '{task.file_name}'")
+        self.debug_queue_state()
 
-        # connect signals to manage lifecycle and record history BEFORE starting
-        try:
-            task.signals.completed.connect(lambda fn, fp, fs, t=task: self._on_task_completed(t, fn, fp, fs))
-            task.signals.error.connect(lambda fn, err, t=task: self._on_task_error(t, fn, err))
-        except Exception:
-            pass
+        task.signals.completed.connect(
+            lambda name, path, size: self._on_task_completed(task, name, path, size)
+        )
+        task.signals.error.connect(
+            lambda name, error: self._on_task_error(task, name, error)
+        )
+        task.setAutoDelete(False)
 
-        # Deduplicate: avoid adding a task if a task with same file_name or same model/version is already active or queued
-        try:
-            # check by file_name
-            if task.file_name in self.download_tasks or any(getattr(t, 'file_name', None) == task.file_name for t in self.active_downloads + self.queued_downloads):
-                _append_log(f"add_download: duplicate file_name detected, skipping: {task.file_name}")
-                print(f"DownloadManager.add_download: skipping duplicate file_name '{task.file_name}'")
-                return
+        if len(self.active_downloads) < MAX_CONCURRENT_DOWNLOADS:
+            self._reserve_download_slot(task)
+            return self._start_next_task(task)
 
-            # check by model/version identifiers when metadata available
-            if task.model_data and task.version:
-                mid = task.model_data.get('id')
-                vid = task.version.get('id')
-                for t in self.active_downloads + self.queued_downloads:
-                    try:
-                        if getattr(t, 'model_data', None) and getattr(t, 'version', None):
-                            if t.model_data.get('id') == mid and t.version.get('id') == vid:
-                                _append_log(f"add_download: duplicate model/version detected, skipping: {mid}/{vid}")
-                                print(f"DownloadManager.add_download: skipping duplicate model/version '{mid}/{vid}'")
-                                return
-                    except Exception:
-                        continue
-        except Exception:
-            pass
+        self.queued_downloads.append(task)
+        self.download_queued.emit(task.file_name)
+        self.downloads_changed.emit()
+        return True
 
-        # Decide whether to start immediately based on our active_downloads tracking
-        try:
-            self.debug_queue_state()  # Log current state before making changes
-            
-            if len(self.active_downloads) < MAX_CONCURRENT_DOWNLOADS:
-                print(f"DownloadManager.add_download: starting '{task.file_name}' immediately")
-                _append_log(f"add_download: starting '{task.file_name}' immediately")
-                
-                # Validate task before starting
-                if not hasattr(task, 'file_name') or not hasattr(task, 'url') or not hasattr(task, 'save_path'):
-                    _append_log(f"add_download: task '{getattr(task, 'file_name', 'unknown')}' missing required attributes")
-                    return
-                    
-                self.active_downloads.append(task)
-                
-                try:
-                    # Prevent Qt from auto-deleting the C++ wrapper while we still hold Python refs
-                    try:
-                        task.setAutoDelete(False)
-                    except Exception as e:
-                        _append_log(f"add_download: setAutoDelete failed for '{task.file_name}': {e}")
-                        
-                    # Start the task
-                    self.thread_pool.start(task)
-                    self.download_tasks[task.file_name] = task
-                    self.download_status[task.file_name] = 'downloading'  # Track initial status
-                    
-                    try:
-                        self.download_started.emit(task.file_name)
-                    except Exception as e:
-                        _append_log(f"add_download: failed to emit download_started for '{task.file_name}': {e}")
-                        
-                except RuntimeError as re:
-                    _append_log(f"add_download: RuntimeError starting '{task.file_name}': {re}")
-                    # Fallback to queuing
-                    try:
-                        self.active_downloads.remove(task)
-                    except Exception:
-                        pass
-                    self.queued_downloads.append(task)
-                    try:
-                        self.download_queued.emit(task.file_name)
-                    except Exception:
-                        pass
-                except Exception as e:
-                    _append_log(f"add_download: thread_pool.start failed for '{task.file_name}': {e}")
-                    # Fallback to queuing
-                    try:
-                        self.active_downloads.remove(task)
-                    except Exception:
-                        pass
-                    self.queued_downloads.append(task)
-                    try:
-                        self.download_queued.emit(task.file_name)
-                    except Exception:
-                        pass
-            else:
-                # Not enough capacity: queue the task
-                print(f"DownloadManager.add_download: queuing '{task.file_name}'")
-                _append_log(f"add_download: queuing '{task.file_name}'")
-                self.queued_downloads.append(task)
-                try:
-                    self.download_queued.emit(task.file_name)
-                except Exception as e:
-                    _append_log(f"add_download: failed to emit download_queued for '{task.file_name}': {e}")
-                    
-        except Exception as e:
-            _append_log(f"add_download: unexpected error in download logic: {e}")
-            print(f"DownloadManager.add_download: unexpected error: {e}")
-            return
-
-        # notify UI that downloads changed
-        try:
-            self.downloads_changed.emit()
-        except Exception:
-            pass
-    
     def get_active_downloads(self):
         return self.active_downloads
     
     def get_queued_downloads(self):
         return self.queued_downloads
+
+    def begin_shutdown(self):
+        self.shutting_down = True
+        for task in list(self.active_downloads + self.queued_downloads):
+            try:
+                task.cancel()
+            except Exception:
+                pass
+        self.queued_downloads = []
+        # Let pending post-processing register files already published to disk.
+        # Pending transfers check cancellation before opening a connection.
+
+    def wait_for_workers(self, timeout_ms=3000):
+        try:
+            return bool(self.thread_pool.waitForDone(timeout_ms))
+        except Exception:
+            return False
+
+    def has_active_workers(self):
+        try:
+            return self.thread_pool.activeThreadCount() > 0 or bool(self.post_process_tasks)
+        except Exception:
+            return True
         
     def get_download_status(self, file_name):
         """Get current status of a download: 'downloading', 'gathering_images', 'completed', or None"""
         return self.download_status.get(file_name)
     
     def cancel_download(self, file_name):
-        if file_name in self.download_tasks:
-            task = self.download_tasks[file_name]
-            
-            # Record cancellation in database before cleanup
-            try:
-                if hasattr(self, 'db_manager') and task.model_data and task.version:
-                    # Log cancellation as "Failed" in database
-                    self.db_manager.record_download(
-                        task.model_data,
-                        task.version,
-                        task.save_path or '',
-                        0,
-                        status="Failed",
-                        original_file_name=getattr(task, 'original_file_name', None),
-                        file_sha256=getattr(task, 'file_sha256', None),
-                        primary_tag=getattr(task, 'primary_tag', None)
-                    )
-                    _append_log(f"cancel_download: recorded cancellation for '{file_name}' as Failed")
-            except Exception as e:
-                _append_log(f"cancel_download: failed to record cancellation for '{file_name}': {e}")
-            
-            # request cancellation on the runnable
-            try:
-                task.cancel()
-            except Exception:
-                pass
+        task = self.download_tasks.get(file_name)
+        if task is None:
+            return
 
-            # remove from active or queued lists if present
-            try:
-                if task in self.active_downloads:
-                    self.active_downloads.remove(task)
-                elif task in self.queued_downloads:
-                    self.queued_downloads.remove(task)
-            except Exception:
-                pass
+        task.cancel()
+        self._record_transfer_failure(task)
+        self.download_status.pop(file_name, None)
+        self._release_download_slot(task)
+        self.downloads_changed.emit()
 
-            # remove mapping so a retried download can be re-added
-            try:
-                if file_name in self.download_tasks:
-                    del self.download_tasks[file_name]
-            except Exception:
-                pass
-                
-            # Clean up status tracking
-            try:
-                if file_name in self.download_status:
-                    del self.download_status[file_name]
-            except Exception:
-                pass
-            
-            # Start next download if available
-            if self.queued_downloads:
-                try:
-                    next_task = self.queued_downloads.pop(0)
-                    _append_log(f"cancel_download: promoting queued task '{next_task.file_name}' to active after cancellation")
-                    
-                    # Validate the task before proceeding
-                    if not hasattr(next_task, 'file_name') or not hasattr(next_task, 'url'):
-                        _append_log(f"cancel_download: invalid next_task structure, skipping")
-                        return
-                        
-                    self.active_downloads.append(next_task)
-                    
-                    try:
-                        try:
-                            next_task.setAutoDelete(False)
-                        except Exception as e:
-                            _append_log(f"cancel_download: setAutoDelete failed for '{next_task.file_name}': {e}")
-                            
-                        # Connect signals before starting
-                        try:
-                            # Disconnect any existing connections to avoid duplicates
-                            try:
-                                next_task.signals.completed.disconnect()
-                                next_task.signals.error.disconnect()
-                            except:
-                                pass
-                                
-                            next_task.signals.completed.connect(lambda fn, fp, fs, t=next_task: self._on_task_completed(t, fn, fp, fs))
-                            next_task.signals.error.connect(lambda fn, err, t=next_task: self._on_task_error(t, fn, err))
-                        except Exception as e:
-                            _append_log(f"cancel_download: failed to connect signals for '{next_task.file_name}': {e}")
-                            
-                        self.thread_pool.start(next_task)
-                        
-                        # Set status for new task
-                        self.download_status[next_task.file_name] = 'downloading'
-                        
-                        # Ensure mapping is updated so dedupe checks remain accurate
-                        self.download_tasks[next_task.file_name] = next_task
-                        
-                        _append_log(f"cancel_download: successfully started '{next_task.file_name}'")
-                        
-                        try:
-                            self.download_started.emit(next_task.file_name)
-                        except Exception as e:
-                            _append_log(f"cancel_download: failed to emit download_started for '{next_task.file_name}': {e}")
-                            
-                    except RuntimeError as re:
-                        _append_log(f"cancel_download: RuntimeError starting '{next_task.file_name}': {re}")
-                        # Clean up and restore to queue
-                        self._cleanup_and_restore_task(next_task)
-                    except Exception as e:
-                        _append_log(f"cancel_download: failed to start '{next_task.file_name}': {e}")
-                        # Clean up and restore to queue
-                        self._cleanup_and_restore_task(next_task)
-                        
-                except IndexError:
-                    _append_log("cancel_download: queued_downloads list was empty during pop")
-                except Exception as e:
-                    _append_log(f"cancel_download: error promoting queued download: {e}")
-                    
-    def _cleanup_and_restore_task(self, task):
-        """Clean up a failed task and restore it to the queue"""
-        try:
-            if task and hasattr(task, 'file_name'):
-                file_name = task.file_name
-                
-                # Remove from active downloads
-                if task in self.active_downloads:
-                    self.active_downloads.remove(task)
-                    _append_log(f"_cleanup_and_restore_task: removed '{file_name}' from active_downloads")
-                    
-                # Remove from tracking
-                if file_name in self.download_tasks:
-                    del self.download_tasks[file_name]
-                if file_name in self.download_status:
-                    del self.download_status[file_name]
-                    
-                # Restore to front of queue
-                self.queued_downloads.insert(0, task)
-                _append_log(f"_cleanup_and_restore_task: restored '{file_name}' to queue")
-                
-        except Exception as e:
-            _append_log(f"_cleanup_and_restore_task: error during cleanup and restore: {e}")
-            
     def debug_queue_state(self):
         """Log current queue state for debugging"""
         try:
@@ -660,84 +467,35 @@ class DownloadManager(QObject):
             except Exception:
                 pass
 
+    def _reserve_download_slot(self, task):
+        self.active_downloads.append(task)
+        self.download_tasks[task.file_name] = task
+        self.download_status[task.file_name] = 'downloading'
+
+    def _release_download_slot(self, task):
+        self.active_downloads.remove(task)
+        self.download_tasks.pop(task.file_name, None)
+        if not self.shutting_down and self.queued_downloads:
+            next_task = self.queued_downloads.pop(0)
+            self._reserve_download_slot(next_task)
+            QTimer.singleShot(100, lambda: self._start_next_task(next_task))
+
     def _on_task_completed(self, task, file_name, file_path, file_size):
-        # Update status to indicate file download completed but post-processing starting
+        if task not in self.active_downloads:
+            return
         self.download_status[file_name] = 'gathering_images'
-        
-        # Emit signal that file download is complete
-        try:
-            self.download_file_completed.emit(file_name)
-        except Exception:
-            pass
-            
-        # Remove finished task from active list and mapping
-        try:
-            if task in self.active_downloads:
-                self.active_downloads.remove(task)
-        except ValueError:
-            pass
-        try:
-            if task.file_name in self.download_tasks:
-                del self.download_tasks[task.file_name]
-        except Exception:
-            pass
-            
-        # Immediately start next queued download to keep the pipeline flowing
-        if self.queued_downloads:
-            try:
-                next_task = self.queued_downloads.pop(0)
-                _append_log(f"_on_task_completed: promoting queued task '{next_task.file_name}' to active")
-                
-                # Validate the task before adding to active downloads
-                if not hasattr(next_task, 'file_name') or not hasattr(next_task, 'url'):
-                    _append_log(f"_on_task_completed: invalid task structure, skipping")
-                    return
-                
-                self.active_downloads.append(next_task)
-                
-                # Use QTimer to defer starting the task to avoid C++ wrapper deletion issues
-                # and ensure we're in the main thread when starting
-                try:
-                    QTimer.singleShot(100, lambda t=next_task: self._start_next_task(t))
-                    _append_log(f"_on_task_completed: scheduled next_task '{next_task.file_name}' to start")
-                except Exception as e:
-                    _append_log(f"_on_task_completed: failed to schedule next_task start: {e}")
-                    # If scheduling fails, remove from active and put back in queue
-                    try:
-                        if next_task in self.active_downloads:
-                            self.active_downloads.remove(next_task)
-                        self.queued_downloads.insert(0, next_task)
-                        _append_log(f"_on_task_completed: restored '{next_task.file_name}' to queue after scheduling failure")
-                    except Exception as cleanup_e:
-                        _append_log(f"_on_task_completed: failed to restore task to queue: {cleanup_e}")
-                        
-            except IndexError:
-                _append_log("_on_task_completed: queued_downloads list was empty during pop")
-            except Exception as e:
-                _append_log(f"_on_task_completed: error promoting queued download: {e}")
-                # Try to restore task to queue if possible
-                try:
-                    if 'next_task' in locals() and next_task:
-                        if next_task in self.active_downloads:
-                            self.active_downloads.remove(next_task)
-                        self.queued_downloads.insert(0, next_task)
-                        _append_log(f"_on_task_completed: restored task to queue after error")
-                except Exception as restore_e:
-                    _append_log(f"_on_task_completed: failed to restore task after error: {restore_e}")
-        
-        # Emit signal that we're gathering images
-        try:
-            self.download_gathering_images.emit(file_name)
-        except Exception:
-            pass
-        
+        self._release_download_slot(task)
+        self.download_file_completed.emit(file_name)
         # Offload heavy post-processing work to background thread
-        if hasattr(self, 'db_manager') and task.model_data and task.version and file_path:
+        if task.model_data and task.version:
+            self.download_gathering_images.emit(file_name)
+            post_task = None
             try:
                 # Create metadata for the post-processing task
                 task_metadata = {
                     'file_name': file_name,
                     'original_file_name': getattr(task, 'original_file_name', None),
+                    'original_file_id': getattr(task, 'original_file_id', None),
                     'file_sha256': getattr(task, 'file_sha256', None),
                     'primary_tag': getattr(task, 'primary_tag', None)
                 }
@@ -755,6 +513,13 @@ class DownloadManager(QObject):
                 # Connect signals to handle completion
                 post_task.signals.finished.connect(self._on_post_process_finished)
                 post_task.signals.error.connect(self._on_post_process_error)
+                self.post_process_tasks.add(post_task)
+                post_task.signals.finished.connect(
+                    lambda _file_name, task=post_task: self.post_process_tasks.discard(task)
+                )
+                post_task.signals.error.connect(
+                    lambda _file_name, _error, task=post_task: self.post_process_tasks.discard(task)
+                )
                 
                 # Start the post-processing in background
                 try:
@@ -767,8 +532,11 @@ class DownloadManager(QObject):
                 
             except Exception as e:
                 _append_log(f"_on_task_completed: failed to start post-processing for '{file_name}': {e}")
-                # If post-processing fails to start, mark as completed anyway
-                self._on_post_process_finished(file_name)
+                self.post_process_tasks.discard(post_task)
+                self._on_post_process_error(file_name, str(e))
+        else:
+            self._on_post_process_finished(file_name)
+
     def _on_post_process_finished(self, file_name):
         """Called when post-processing (DB updates, image downloads) completes in background"""
         _append_log(f"_on_post_process_finished: post-processing completed for '{file_name}'")
@@ -796,171 +564,47 @@ class DownloadManager(QObject):
             pass
             
     def _on_post_process_error(self, file_name, error_message):
-        """Called when post-processing fails"""
-        _append_log(f"_on_post_process_error: post-processing failed for '{file_name}': {error_message}")
-        
-        # Mark download as completed even if post-processing failed
-        self.download_status[file_name] = 'completed'
-        
-        # Emit signal that download is complete (even with errors)
-        try:
-            self.download_fully_completed.emit(file_name)
-        except Exception:
-            pass
-            
-        # Clean up status tracking
-        try:
-            if file_name in self.download_status:
-                del self.download_status[file_name]
-        except Exception:
-            pass
-            
-        # Still emit downloads_changed to update UI
-        try:
-            self.downloads_changed.emit()
-        except Exception:
-            pass
+        _append_log(f"Post-processing failed for '{file_name}': {error_message}")
+        self._report_download_failure(file_name, error_message)
+
+    def _report_download_failure(self, file_name, error_message):
+        self.download_status.pop(file_name, None)
+        self.download_failed.emit(file_name, error_message)
+        self.downloads_changed.emit()
 
     def _start_next_task(self, task):
-        """Start the next queued task with comprehensive error handling"""
+        if self.shutting_down or task not in self.active_downloads:
+            return False
         try:
-            if not task:
-                _append_log("_start_next_task: received None task, skipping")
-                return
-                
-            if not hasattr(task, 'file_name'):
-                _append_log("_start_next_task: task missing file_name attribute, skipping")
-                return
-                
-            _append_log(f"_start_next_task: attempting to start '{task.file_name}'")
-            
-            # Check if task is still valid
-            if not hasattr(task, 'url') or not hasattr(task, 'save_path'):
-                _append_log(f"_start_next_task: task '{task.file_name}' missing required attributes")
-                return
-                
-            # Ensure task hasn't been deleted/destroyed
-            try:
-                task_filename = task.file_name  # Test access to ensure object is valid
-            except RuntimeError as re:
-                _append_log(f"_start_next_task: task object destroyed, cannot start: {re}")
-                return
-            except Exception as e:
-                _append_log(f"_start_next_task: task object invalid: {e}")
-                return
-            
-            # Set AutoDelete to False to prevent Qt from deleting the object
-            try:
-                task.setAutoDelete(False)
-            except RuntimeError as re:
-                _append_log(f"_start_next_task: setAutoDelete failed (object destroyed?): {re}")
-                return
-            except Exception as e:
-                _append_log(f"_start_next_task: setAutoDelete failed: {e}")
-                # Continue anyway, this might not be critical
-                
-            # Add task to tracking before starting
-            try:
-                self.download_tasks[task.file_name] = task
-                self.download_status[task.file_name] = 'downloading'
-                _append_log(f"_start_next_task: added '{task.file_name}' to tracking")
-            except Exception as e:
-                _append_log(f"_start_next_task: failed to add task to tracking: {e}")
-                return
-                
-            # Connect signals if not already connected
-            try:
-                # Disconnect any existing connections to avoid duplicates
-                try:
-                    task.signals.completed.disconnect()
-                    task.signals.error.disconnect()
-                except:
-                    pass  # Ignore if no connections exist
-                    
-                # Connect fresh signals
-                task.signals.completed.connect(lambda fn, fp, fs, t=task: self._on_task_completed(t, fn, fp, fs))
-                task.signals.error.connect(lambda fn, err, t=task: self._on_task_error(t, fn, err))
-                _append_log(f"_start_next_task: connected signals for '{task.file_name}'")
-            except Exception as e:
-                _append_log(f"_start_next_task: failed to connect signals for '{task.file_name}': {e}")
-                # Continue anyway, signals might already be connected
-                
-            # Start the task in thread pool
-            try:
-                self.thread_pool.start(task)
-                _append_log(f"_start_next_task: successfully started '{task.file_name}' in thread pool")
-            except RuntimeError as re:
-                _append_log(f"_start_next_task: RuntimeError starting '{task.file_name}': {re}")
-                # Clean up tracking
-                self._cleanup_failed_task(task)
-                return
-            except Exception as e:
-                _append_log(f"_start_next_task: failed to start '{task.file_name}' in thread pool: {e}")
-                # Clean up tracking
-                self._cleanup_failed_task(task)
-                return
-                
-            # Emit download started signal
-            try:
-                self.download_started.emit(task.file_name)
-                _append_log(f"_start_next_task: emitted download_started for '{task.file_name}'")
-            except Exception as e:
-                _append_log(f"_start_next_task: failed to emit download_started for '{task.file_name}': {e}")
-                # Don't return here, download might still work
-                
-        except Exception as e:
-            # Catch-all for any unexpected errors
-            task_name = getattr(task, 'file_name', '<unknown>') if task else '<None>'
-            _append_log(f"_start_next_task: unexpected error starting '{task_name}': {e}")
-            if task:
-                self._cleanup_failed_task(task)
+            self.thread_pool.start(task)
+        except Exception as error:
+            self._on_task_error(task, task.file_name, str(error))
+            return False
 
-        # Always emit downloads_changed to update UI
+        self.download_started.emit(task.file_name)
+        self.downloads_changed.emit()
+        return True
+
+    def _record_transfer_failure(self, task):
+        if not task.model_data or not task.version:
+            return
         try:
-            self.downloads_changed.emit()
-        except Exception as e:
-            _append_log(f"_start_next_task: failed to emit downloads_changed: {e}")
-            
-    def _cleanup_failed_task(self, task):
-        """Clean up tracking for a task that failed to start"""
-        try:
-            if task and hasattr(task, 'file_name'):
-                file_name = task.file_name
-                
-                # Remove from active downloads if present
-                if task in self.active_downloads:
-                    self.active_downloads.remove(task)
-                    _append_log(f"_cleanup_failed_task: removed '{file_name}' from active_downloads")
-                    
-                # Remove from tracking
-                if file_name in self.download_tasks:
-                    del self.download_tasks[file_name]
-                    _append_log(f"_cleanup_failed_task: removed '{file_name}' from download_tasks")
-                    
-                if file_name in self.download_status:
-                    del self.download_status[file_name]
-                    _append_log(f"_cleanup_failed_task: removed '{file_name}' from download_status")
-                    
-        except Exception as e:
-            _append_log(f"_cleanup_failed_task: error during cleanup: {e}")
+            self.db_manager.record_download(
+                task.model_data,
+                task.version,
+                task.save_path,
+                0,
+                status="Failed",
+                original_file_name=getattr(task, 'original_file_name', None),
+                file_sha256=getattr(task, 'file_sha256', None),
+                primary_tag=getattr(task, 'primary_tag', None),
+            )
+        except Exception as error:
+            _append_log(f"Could not record failed download '{task.file_name}': {error}")
 
     def _on_task_error(self, task, file_name, error_message):
-        # Treat error similar to completion for lifecycle management
-        # Optionally record error in DB
-        try:
-            if hasattr(self, 'db_manager') and task.model_data and task.version:
-                # Use normalized Failed status instead of arbitrary message
-                self.db_manager.record_download(
-                    task.model_data,
-                    task.version,
-                    task.save_path or '',
-                    0,
-                    status="Failed",
-                    original_file_name=getattr(task, 'original_file_name', None),
-                    file_sha256=getattr(task, 'file_sha256', None),
-                    primary_tag=getattr(task, 'primary_tag', None)
-                )
-        except Exception:
-            pass
-
-        self._on_task_completed(task, file_name, None, 0)
+        if task not in self.active_downloads:
+            return
+        self._record_transfer_failure(task)
+        self._release_download_slot(task)
+        self._report_download_failure(file_name, error_message)

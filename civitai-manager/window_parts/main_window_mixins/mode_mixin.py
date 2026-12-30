@@ -22,9 +22,6 @@ class ModeMixin:
         self._bump_ui_generation()
         self.current_left_view = self.MODE_SEARCH
         self.title_label.setText("Model Explorer")
-        self.title_container.setStyleSheet(
-            f"background-color: {PRIMARY_COLOR.name()}; border-radius: 6px; padding: 10px;"
-        )
         self.search_input.setPlaceholderText("Search models...")
         self._apply_detail_controls_for_mode()
 
@@ -39,17 +36,21 @@ class ModeMixin:
         self._bump_ui_generation()
         self.current_left_view = self.MODE_DOWNLOADED
         self.title_label.setText("Downloaded Models")
-        self.title_container.setStyleSheet(
-            f"background-color: {CARD_BACKGROUND.name()}; border-radius: 6px; padding: 10px;"
-        )
         self.search_input.setPlaceholderText("Filter downloaded models...")
         self._apply_detail_controls_for_mode()
+
+    def _update_explorer_header(self, downloaded_detail):
+        color = CARD_BACKGROUND if self.is_downloaded_mode() else PRIMARY_COLOR
+        self.title_container.setStyleSheet(
+            f"background-color: {color.name()}; border-radius: 6px; padding: 10px;"
+        )
 
     def _apply_detail_controls_for_mode(self):
         downloaded_detail = (
             self.is_downloaded_mode()
             and getattr(self, '_last_details_from_downloaded', False)
         )
+        self._update_explorer_header(downloaded_detail)
         for control_name in ('manage_images_btn', 'edit_main_tag_btn'):
             control = getattr(self, control_name, None)
             if control:
@@ -76,7 +77,9 @@ class ModeMixin:
         else:
             try:
                 self.download_btn.setVisible(True)
-                self.download_btn.setEnabled(bool(getattr(self, 'current_version', None)))
+                warning = getattr(self, 'security_warning_label', None)
+                self.download_btn.setEnabled(bool(getattr(self, 'current_version', None))
+                                             and (warning is None or warning.isHidden()))
             except Exception as e:
                 self._log_exception('mode:apply search download_btn', e)
             try:

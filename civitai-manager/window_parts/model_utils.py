@@ -1,6 +1,8 @@
 # model_utils.py - Utility functions for model data processing
 import re
 import json
+import os
+import hashlib
 from typing import Dict, List, Any, Optional
 
 
@@ -191,5 +193,65 @@ class ModelDataUtils:
         s = re.sub(r'\s+', ' ', s).strip()
         # Avoid names that end with dot or space
         s = s.rstrip('. ')
-        # Limit length to reasonable size
-        return s[:200]
+        if not s:
+            s = "unnamed"
+
+        reserved = {
+            "CON", "PRN", "AUX", "NUL",
+            *(f"COM{i}" for i in range(1, 10)),
+            *(f"LPT{i}" for i in range(1, 10)),
+        }
+        if s.upper() in reserved:
+            s = f"{s}_file"
+        return s
+
+    @staticmethod
+    def build_download_filename(
+        model_name: str,
+        version_name: str,
+        source_name: str,
+        custom_tags=None,
+        destination_dir=None,
+        *,
+        file_identity=None,
+        legacy=False,
+    ) -> str:
+        parts = [
+            ModelDataUtils.sanitize_filename(model_name),
+            ModelDataUtils.sanitize_filename(version_name),
+        ]
+        parts.extend(
+            ModelDataUtils.sanitize_filename(tag)
+            for tag in (custom_tags or [])
+            if str(tag or "").strip()
+        )
+        extension = os.path.splitext(os.path.basename(source_name or ""))[1]
+        extension = re.sub(r'[<>:"/\\|?*\x00-\x1f]', '_', extension)
+        extension = extension[:21]
+        stem = " - ".join(parts).rstrip(". ")
+
+        identity = repr((model_name, version_name, source_name, custom_tags, file_identity))
+        digest = hashlib.sha256(identity.encode("utf-8", errors="replace")).hexdigest()
+        suffix = "" if legacy else f"-{digest[:12]}"
+        max_stem_length = 240 - len(extension)
+        if destination_dir:
+            full_path_limit = 260
+            available_stem = (
+                full_path_limit
+                - len(os.path.abspath(destination_dir))
+                - 1
+                - len(extension)
+            )
+            if available_stem > 0:
+                max_stem_length = min(max_stem_length, available_stem)
+            else:
+                max_stem_length = 1
+        if legacy and len(stem) > max_stem_length:
+            legacy_identity = f"{model_name}|{version_name}|{source_name}|{custom_tags or []}".encode(
+                "utf-8", errors="replace"
+            )
+            suffix = "-" + hashlib.sha256(legacy_identity).hexdigest()[:8]
+        if not legacy and max_stem_length <= len(suffix):
+            return digest[:max_stem_length] + extension
+        stem = stem[:max(1, max_stem_length - len(suffix))].rstrip(". ")
+        return stem + suffix + extension

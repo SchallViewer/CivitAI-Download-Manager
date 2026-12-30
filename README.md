@@ -3,12 +3,13 @@
 </div>
 
 
-# CivitAI Download Manager v0.8.0-beta
+# CivitAI Download Manager v1.0.0
 Desktop application for brownsing, downloading and managing Checkpoints, LoRA's and Embedding models from <a href=civitai.com> CivitAI </a> using public REST-API. <br>
 [CivitAI API Documentation](https://developer.civitai.com/docs/intro)
 
 The main focus of this project is to make a way to manage and visualize your models, keeping their trigger words and useful descriptions. 
 Everything is saved and being saved locally. The API Key is saved using **Windows Credential Manager**, and is used to interact with the site (Some models requires the user to be logged before downloading). 
+
 
 ## Features
 
@@ -21,7 +22,9 @@ Everything is saved and being saved locally. The API Key is saved using **Window
 - Sends model downloads to queue.
 - Keeps tracking of download progress.
 - Downloads low-res images for model previews locally.
-- Adds tags depeding of type of model
+- Adds tags depeding of type of model.
+- Edit you Model names.
+- Add showcase images for each model.
 
 ### Downloaded Model Explorer
 - Saves metadata into Sqlite3 database.
@@ -59,3 +62,11 @@ Everything is saved and being saved locally. The API Key is saved using **Window
 2. **Extract** to your preferred location
 3. **Double-click** `run.bat` to launch
 4. **Add your CivitAI API key** in Settings
+
+### Optional interface
+
+Double-click `run.bat` for the classic interface. From the project folder, run
+`.\run.bat --new-style` to use the sidebar, portrait gallery, list view and muted
+category labels. When launching from `civitai-manager`, use `python main.py --new-style`.
+This choice applies only to the current launch. Both layouts use the same settings
+and downloads.

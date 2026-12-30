@@ -11,7 +11,8 @@ from PyQt5.QtWidgets import (
     QMessageBox,
 )
 from ui_helpers import ImageLoaderThread
-from ui_components import ModelCard
+from ui_components import ModelCard, fit_showcase
+from window_parts.model_labels import base_model, model_type, primary_tag
 from window_parts.image_manager_dialog import ImageManagerDialog
 
 
@@ -36,6 +37,18 @@ class DetailsMixin:
     def _set_model_name_display(self, name):
         suffix = "  (Downloaded)" if self._is_downloaded_detail() else ""
         self.model_name.setText(f"{name}{suffix}")
+
+    def _reset_detail_view(self, model_data):
+        self.details_panel.verticalScrollBar().setValue(0)
+
+    @staticmethod
+    def _display_date(value):
+        return str(value)
+
+    def _display_base_model(self, name):
+        self.model_base_tag.setText(name)
+        self.model_base_tag.setVisible(bool(name))
+        self.model_base_model.setText(f"Base model: {name}" if name else "")
 
     def begin_model_name_edit(self):
         model = getattr(self, "current_model", None) or {}
@@ -171,12 +184,13 @@ class DetailsMixin:
                 raise RuntimeError(error or "Main tag could not be saved.")
             tags = self.db_manager.get_model_tags(model_id)
             main_tag = tags[0]
+            display_main_tag = self.settings_manager.resolve_main_tag(main_tag)
             self.current_model["tags"] = tags
-            self.current_model["main_tag"] = main_tag
-            self._current_primary_tag = main_tag
-            self.model_primary_tag_label.setText(main_tag)
+            self.current_model["main_tag"] = display_main_tag
+            self._current_primary_tag = display_main_tag
+            self.model_primary_tag_label.setText(display_main_tag)
             self.model_primary_tag_label.setVisible(True)
-            self._refresh_model_cards(main_tag=main_tag, tags=tags)
+            self._refresh_model_cards(main_tag=display_main_tag, tags=tags)
             if self._is_downloaded_detail() and getattr(self, "downloaded_manager", None):
                 self.downloaded_manager.setup_downloaded_filters()
                 self.downloaded_manager.filter_downloaded_models()
@@ -367,6 +381,12 @@ class DetailsMixin:
         self.cancel_filename_edit()
         model_data = self._normalize_model_payload(model_data)
         self.current_model = model_data
+        self.current_version = None
+        self.delete_version_btn.setEnabled(False)
+        self.security_warning_label.hide()
+        self.model_image.clear()
+        self.details_index_label.clear()
+        self._reset_detail_view(model_data)
         self._last_downloaded_file_path = None
         try:
             self._last_details_model_data = model_data
@@ -405,78 +425,11 @@ class DetailsMixin:
         creator_name = model_data.get('creator_name', 'Unknown')
         self.model_creator.setText(f"by {creator_name}")
 
-        try:
-            raw_type = model_data.get('type') or ''
-            type_map = {
-                'LORA': 'LoRA',
-                'Embeddings': 'Embedding',
-                'TextualInversion': 'Textual Inversion',
-                'Hypernetwork': 'Hypernetwork',
-                'Checkpoint': 'Checkpoint',
-                'Aesthetic': 'Aesthetic Gradient',
-                'Textures': 'Textures',
-            }
-            type_label = type_map.get(raw_type, str(raw_type)) if raw_type else ''
-            try:
-                self.model_type_label.setText(type_label)
-                self.model_type_label.setVisible(bool(type_label))
-            except Exception:
-                pass
-
-            tags = model_data.get('tags') or []
-            primary_tag = str(model_data.get('main_tag') or '')
-            if tags:
-                names = []
-                for t in tags:
-                    if isinstance(t, dict):
-                        n = t.get('name') or ''
-                    else:
-                        n = str(t or '')
-                    if n:
-                        names.append(n)
-                try:
-                    if hasattr(self, 'settings_manager'):
-                        pri_raw = self.settings_manager.get('priority_tags', '') or ''
-                        priority = [p.strip().lower() for p in pri_raw.split(',') if p.strip()]
-                        if not priority:
-                            priority = ['meme', 'concept', 'character', 'style', 'clothing', 'pose']
-                    else:
-                        priority = ['meme', 'concept', 'character', 'style', 'clothing', 'pose']
-                except Exception:
-                    priority = ['meme', 'concept', 'character', 'style', 'clothing', 'pose']
-                if not primary_tag:
-                    lower_map = {n.lower(): n for n in names}
-                    chosen = None
-                    for p in priority:
-                        if p in lower_map:
-                            chosen = lower_map[p]
-                            break
-                    if not chosen and names:
-                        chosen = names[0]
-                    primary_tag = chosen or ''
-            self._current_primary_tag = primary_tag
-            try:
-                self.model_primary_tag_label.setText(primary_tag)
-                self.model_primary_tag_label.setVisible(bool(primary_tag))
-            except Exception:
-                pass
-
-            base_model_name = ''
-            if isinstance(model_data.get('baseModel'), str):
-                base_model_name = model_data.get('baseModel')
-            else:
-                versions = model_data.get('modelVersions') or []
-                if versions and isinstance(versions[0], dict):
-                    bm = versions[0].get('baseModel')
-                    if isinstance(bm, str):
-                        base_model_name = bm
-            try:
-                self.model_base_tag.setText(base_model_name)
-                self.model_base_tag.setVisible(bool(base_model_name))
-            except Exception:
-                pass
-        except Exception:
-            pass
+        self.model_type_label.setText(model_type(model_data))
+        self._current_primary_tag = primary_tag(model_data, self.settings_manager)
+        self.model_primary_tag_label.setText(self._current_primary_tag)
+        self._model_base = base_model(model_data)
+        self._display_base_model(self._model_base)
 
         try:
             model_id = str(model_data.get('id') or model_data.get('model_id') or '')
@@ -557,12 +510,10 @@ class DetailsMixin:
         self.ratings_count.setText(str(ratings))
         self.description.setHtml(model_data.get('description', 'No description available'))
 
-        base_model_val = model_data.get('baseModel') or ''
-        self.model_base_model.setText(f"Base model: {base_model_val}" if base_model_val else "")
         pub = self._extract_date(model_data, ('publishedAt',))
         upd = self._extract_date(model_data, ('updatedAt',))
-        self.model_published.setText(f"Published: {pub}" if pub else "")
-        self.model_updated.setText(f"Updated: {upd}" if upd else "")
+        self.model_published.setText(f"Published: {self._display_date(pub)}" if pub else "")
+        self.model_updated.setText(f"Updated: {self._display_date(upd)}" if upd else "")
 
         self.version_list.clear()
         versions = model_data.get('modelVersions', [])
@@ -591,7 +542,7 @@ class DetailsMixin:
                     size_kb = selected_file.get('sizeKB')
                     if isinstance(size_kb, (int, float)) and float(size_kb) > 0:
                         size_mib = float(size_kb) / 1024.0
-                        size_label = f" ({size_mib:.2f} Mib)"
+                        size_label = f" ({size_mib:.2f} MiB)"
             except Exception:
                 size_label = ''
             downloaded_flag = False
@@ -615,10 +566,7 @@ class DetailsMixin:
             self.version_list.addItem(item)
 
         self.trigger_words.clear()
-        try:
-            self.download_btn.setVisible(True)
-        except Exception:
-            pass
+        self.download_btn.setVisible(not self.is_downloaded_mode())
         self.download_btn.setEnabled(False)
 
     def _collect_details_images(self, model_data, max_images=5):
@@ -770,12 +718,10 @@ class DetailsMixin:
 
                 pixmap = QPixmap()
                 pixmap.loadFromData(b)
-                if not pixmap.isNull():
-                    scaled = pixmap.scaled(300, 300, Qt.KeepAspectRatio, Qt.SmoothTransformation)
-                    self.model_image.setPixmap(scaled)
             else:
-                scaled = data_bytes.scaled(300, 300, Qt.KeepAspectRatio, Qt.SmoothTransformation)
-                self.model_image.setPixmap(scaled)
+                pixmap = data_bytes
+            if not pixmap.isNull():
+                self.model_image.setPixmap(fit_showcase(pixmap, self.model_image.size()))
         except Exception:
             pass
 
@@ -862,7 +808,7 @@ class DetailsMixin:
 
             trigger_words = version.get('trainedWords', [])
             if trigger_words:
-                self.trigger_words.setText("\n".join(trigger_words))
+                self.trigger_words.setPlainText("\n".join(trigger_words))
             else:
                 self.trigger_words.setText("No trigger words available")
 
@@ -893,14 +839,13 @@ class DetailsMixin:
                 self.download_btn.setEnabled(True)
             self.details_image_attempts = set()
             vb = version.get('baseModel') or ''
-            if vb:
-                self.model_base_model.setText(f"Base model: {vb}")
+            self._display_base_model(vb or self._model_base)
             pubv = self._extract_date(version, ('publishedAt',))
             updv = self._extract_date(version, ('updatedAt',))
             self.model_published.setText(
-                f"Published: {pubv}" if pubv else self.model_published.text()
+                f"Published: {self._display_date(pubv)}" if pubv else self.model_published.text()
             )
-            self.model_updated.setText(f"Updated: {updv}" if updv else self.model_updated.text())
+            self.model_updated.setText(f"Updated: {self._display_date(updv)}" if updv else self.model_updated.text())
 
             def _is_video(u: str) -> bool:
                 if not u or not isinstance(u, str):
@@ -1026,6 +971,7 @@ class DetailsMixin:
             model_id = self.current_model.get('id')
             if model_id:
                 # Changed to open on 'civitai.red' instead of 'civitai.com' after new release platform that includes sfw and nsfw models
+                # Although, the user would need an account to 
                 url = f"https://civitai.red/models/{model_id}"
                 QDesktopServices.openUrl(QUrl(url))
 
@@ -1090,22 +1036,3 @@ class DetailsMixin:
         exists = bool(file_path and os.path.exists(file_path))
         self.show_in_folder_btn.setVisible(True)
         self.show_in_folder_btn.setEnabled(exists)
-
-    # def show_model_in_folder(self):
-    #     file_path = self._get_downloaded_file_path_for_current()
-    #     if not file_path:
-    #         return
-
-    #     try:
-    #         if os.name == 'nt':
-    #             if os.path.isdir(file_path):
-    #                 subprocess.Popen(['explorer', file_path])
-    #             else:
-    #                 subprocess.Popen(['explorer', '/select,', os.path.normpath(file_path)])
-    #         else:
-    #             target = file_path
-    #             if not os.path.isdir(target):
-    #                 target = os.path.dirname(target)
-    #             QDesktopServices.openUrl(QUrl.fromLocalFile(target))
-    #     except Exception as e:
-    #         self._log_exception('details:show_model_in_folder', e)
