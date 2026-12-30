@@ -581,6 +581,7 @@ def upsert_files(
     path_hint=None,
     path_sha256=None,
     path_name=None,
+    path_api_file_id=None,
 ):
     if not isinstance(file_entries, list):
         return False
@@ -601,7 +602,13 @@ def upsert_files(
             and str(path_sha256).casefold() == str(sha256).casefold()
         )
         entry_path = None
-        if path_hint and (hashes_match or names_match or (len(valid_entries) == 1 and not path_sha256 and not path_name)):
+        if path_api_file_id is not None:
+            matches_download = api_file_id == path_api_file_id
+        elif path_sha256 and sha256:
+            matches_download = hashes_match
+        else:
+            matches_download = names_match or (len(valid_entries) == 1 and not path_sha256 and not path_name)
+        if path_hint and matches_download:
             entry_path = path_hint
             path_matched = True
         size_kb = file_entry.get("sizeKB")
@@ -616,14 +623,16 @@ def upsert_files(
             existing_file_id = row[0] if row else None
         if existing_file_id is None and sha256:
             row = cursor.execute(
-                "SELECT id FROM files WHERE version_id=? AND UPPER(COALESCE(sha256,''))=UPPER(?)",
-                (version_id, sha256),
+                """SELECT id FROM files WHERE version_id=? AND UPPER(sha256)=UPPER(?)
+                   AND (? IS NULL OR api_file_id IS NULL)""",
+                (version_id, sha256, api_file_id),
             ).fetchone()
             existing_file_id = row[0] if row else None
         if existing_file_id is None and file_entry.get("name"):
             row = cursor.execute(
-                "SELECT id FROM files WHERE version_id=? AND name=?",
-                (version_id, file_entry.get("name")),
+                """SELECT id FROM files WHERE version_id=? AND name=?
+                   AND (? IS NULL OR api_file_id IS NULL)""",
+                (version_id, entry_name, api_file_id),
             ).fetchone()
             existing_file_id = row[0] if row else None
         if existing_file_id is not None:

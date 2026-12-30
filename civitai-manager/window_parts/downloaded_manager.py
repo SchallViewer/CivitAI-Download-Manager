@@ -332,8 +332,7 @@ class DownloadedManager:
             self._finish_downloaded_models_load()
             return
 
-        worker = self._downloaded_worker
-        if worker is not None and worker.isRunning():
+        if self._downloaded_worker is not None:
             return
 
         main.status_bar.showMessage("Loading downloaded models...")
@@ -363,20 +362,24 @@ class DownloadedManager:
 
     def _on_downloaded_models_load_failed(self, error):
         LOGGER.error("Could not fetch downloaded models: %s", error)
-        self.main_window.status_bar.showMessage(
-            f"Error fetching downloaded models: {error}"
-        )
+        if getattr(self.main_window, 'current_left_view', 'downloaded') == 'downloaded':
+            self.main_window.status_bar.showMessage(
+                f"Error fetching downloaded models: {error}"
+            )
 
     def _on_downloaded_models_worker_finished(self):
         self._downloaded_worker = None
         if self._reload_downloaded_after_worker:
             self._reload_downloaded_after_worker = False
-            self.load_downloaded_models_left(
-                self._pending_apply_downloaded_filters,
-                self._pending_configure_downloaded_filters,
-            )
+            if getattr(self.main_window, 'current_left_view', 'downloaded') == 'downloaded':
+                self.load_downloaded_models_left(
+                    self._pending_apply_downloaded_filters,
+                    self._pending_configure_downloaded_filters,
+                )
 
     def _finish_downloaded_models_load(self):
+        if getattr(self.main_window, 'current_left_view', 'downloaded') != 'downloaded':
+            return
         if self._pending_configure_downloaded_filters:
             self.setup_downloaded_filters()
         if self._pending_apply_downloaded_filters:
@@ -599,7 +602,10 @@ class DownloadedManager:
     def filter_downloaded_models(self):
         """Filter downloaded models by search text and filters, with progressive rendering."""
         main = self.main_window
-        if not hasattr(main, '_left_agg_downloaded'):
+        if (
+            getattr(main, 'current_left_view', 'downloaded') != 'downloaded'
+            or not hasattr(main, '_left_agg_downloaded')
+        ):
             return
 
         active_filters = self._read_filters()

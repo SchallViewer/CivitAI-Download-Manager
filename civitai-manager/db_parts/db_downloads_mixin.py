@@ -22,6 +22,7 @@ class DatabaseDownloadsMixin:
         file_path=None,
         file_sha256=None,
         original_file_name=None,
+        original_file_id=None,
     ):
         """Upsert model/version, store cached local images. image_paths: list of local image file paths."""
         try:
@@ -49,6 +50,7 @@ class DatabaseDownloadsMixin:
                     path_hint=file_path,
                     path_sha256=file_sha256,
                     path_name=original_file_name or (os.path.basename(file_path) if file_path else None),
+                    path_api_file_id=original_file_id,
                 )
 
             if image_paths:
@@ -191,55 +193,34 @@ class DatabaseDownloadsMixin:
             print(f"Database error looking up download hash: {e}")
             return None
 
-    def is_model_downloaded(self, model_id, version_id, file_path=None):
-        """Return True if DB shows the model+version downloaded and (if file_path provided) file exists.
-        If file_path omitted, will check for registered file paths in downloads table.
-        """
+    def is_model_downloaded(
+        self, model_id, version_id, file_path=None, *, original_file_name=None,
+        file_sha256=None,
+    ):
+        """Check completed download paths, optionally matching a legacy file's identity."""
+        requested_path = os.path.normcase(os.path.abspath(file_path)) if file_path else None
         try:
-            _log_path = os.path.join(os.path.expanduser('~'), 'civitai_manager_debug.log')
-            with open(_log_path, 'a', encoding='utf-8') as _lf:
-                _lf.write(f"{datetime.now().strftime('%Y-%m-%d %H:%M:%S')} - is_model_downloaded check for {model_id}/{version_id} file_path={file_path}\n")
-        except Exception:
-            pass
-        try:
-            cursor = self.conn.cursor()
-            cursor.execute('''SELECT file_path FROM downloads WHERE model_id = ? AND version_id = ? AND status = 'Completed' ORDER BY download_date DESC LIMIT 1''', (model_id, version_id))
-            r = cursor.fetchone()
-            if not r:
-                try:
-                    with open(_log_path, 'a', encoding='utf-8') as _lf:
-                        _lf.write(f"{datetime.now().strftime('%Y-%m-%d %H:%M:%S')} - is_model_downloaded: no downloaded_models row for {model_id}/{version_id}\n")
-                except Exception:
-                    pass
-                return False
-            if file_path:
-                exists = os.path.exists(file_path)
-                try:
-                    with open(_log_path, 'a', encoding='utf-8') as _lf:
-                        _lf.write(f"{datetime.now().strftime('%Y-%m-%d %H:%M:%S')} - is_model_downloaded: file_path exists={exists} for {file_path}\n")
-                except Exception:
-                    pass
-                return exists
-            if r and r[0]:
-                exists = os.path.exists(r[0])
-                try:
-                    with open(_log_path, 'a', encoding='utf-8') as _lf:
-                        _lf.write(f"{datetime.now().strftime('%Y-%m-%d %H:%M:%S')} - is_model_downloaded: downloads table file_path exists={exists} -> {r[0]}\n")
-                except Exception:
-                    pass
-                return exists
-            try:
-                with open(_log_path, 'a', encoding='utf-8') as _lf:
-                    _lf.write(f"{datetime.now().strftime('%Y-%m-%d %H:%M:%S')} - is_model_downloaded: fallback True for {model_id}/{version_id}\n")
-            except Exception:
-                pass
-            return True
-        except Exception as e:
-            try:
-                with open(_log_path, 'a', encoding='utf-8') as _lf:
-                    _lf.write(f"{datetime.now().strftime('%Y-%m-%d %H:%M:%S')} - is_model_downloaded error for {model_id}/{version_id}: {e}\n")
-            except Exception:
-                pass
+            rows = self.conn.execute(
+                """SELECT file_path, original_file_name, file_sha256 FROM downloads
+                   WHERE model_id=? AND version_id=? AND status='Completed'""",
+                (model_id, version_id),
+            )
+            for path, name, sha256 in rows:
+                if requested_path is None:
+                    if not path or os.path.isfile(path):
+                        return True
+                    continue
+                if not path or os.path.normcase(os.path.abspath(path)) != requested_path:
+                    continue
+                if file_sha256 and (sha256 or original_file_name is None):
+                    if not sha256 or file_sha256.casefold() != sha256.casefold():
+                        continue
+                elif original_file_name is not None and name != original_file_name:
+                    continue
+                if os.path.isfile(file_path):
+                    return True
+            return False
+        except sqlite3.Error as e:
             print(f"Database error checking downloaded: {e}")
             return False
 
@@ -330,7 +311,7 @@ class DatabaseDownloadsMixin:
                 existing = None
             if existing:
                 ex_id, ex_status, ex_sha, ex_path = existing
-                if ex_status in ('Imported','Missing') and (not ex_path):
+                if status == 'Completed' and ex_status in ('Imported','Missing') and not ex_path:
                     cursor.execute('''UPDATE downloads SET 
                         model_name=?, model_type=?, version=?, main_tag=?, original_file_name=?, file_path=?, file_size=?, status=?, file_sha256=?, restored=1
                         WHERE id=?''', (

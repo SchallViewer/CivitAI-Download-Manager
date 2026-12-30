@@ -15,6 +15,7 @@ class DownloadNotificationHandler:
             host.download_manager.download_file_completed.connect(self._notify_download_file_completed)
             host.download_manager.download_gathering_images.connect(self._notify_download_gathering_images)
             host.download_manager.download_fully_completed.connect(self._notify_download_fully_completed)
+            host.download_manager.download_failed.connect(self._notify_download_failed)
             try:
                 host.download_manager.download_started.connect(self._modal_download_started)
                 host.download_manager.download_queued.connect(self._modal_download_queued)
@@ -95,5 +96,15 @@ class DownloadNotificationHandler:
                     QSystemTrayIcon.Information,
                     5000,
                 )
+        except Exception:
+            pass
+
+    def _notify_download_failed(self, file_name: str, error_message: str):
+        message = f"Download failed: {file_name} ({error_message})"
+        try:
+            self.host.status_bar.showMessage(message, 10000)
+            tray = getattr(self.host, 'tray', None)
+            if isinstance(tray, QSystemTrayIcon):
+                tray.showMessage("Civitai Manager", message, QSystemTrayIcon.Warning, 5000)
         except Exception:
             pass

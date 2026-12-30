@@ -24,7 +24,7 @@ class CleanupMixin:
                 print("DEBUG: Canceling active downloads")
                 try:
                     self.download_manager.begin_shutdown()
-                    for download in self.download_manager.get_active_downloads():
+                    for download in list(self.download_manager.get_active_downloads()):
                         if hasattr(download, 'file_name'):
                             self.download_manager.cancel_download(download.file_name)
                     self.download_manager.wait_for_workers(3000)

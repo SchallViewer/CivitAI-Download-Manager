@@ -2,6 +2,7 @@
 import re
 import json
 import os
+import hashlib
 from typing import Dict, List, Any, Optional
 
 
@@ -211,6 +212,9 @@ class ModelDataUtils:
         source_name: str,
         custom_tags=None,
         destination_dir=None,
+        *,
+        file_identity=None,
+        legacy=False,
     ) -> str:
         parts = [
             ModelDataUtils.sanitize_filename(model_name),
@@ -226,6 +230,9 @@ class ModelDataUtils:
         extension = extension[:21]
         stem = " - ".join(parts).rstrip(". ")
 
+        identity = repr((model_name, version_name, source_name, custom_tags, file_identity))
+        digest = hashlib.sha256(identity.encode("utf-8", errors="replace")).hexdigest()
+        suffix = "" if legacy else f"-{digest[:12]}"
         max_stem_length = 240 - len(extension)
         if destination_dir:
             full_path_limit = 260
@@ -239,15 +246,12 @@ class ModelDataUtils:
                 max_stem_length = min(max_stem_length, available_stem)
             else:
                 max_stem_length = 1
-        if len(stem) > max_stem_length:
-            import hashlib
-            identity = f"{model_name}|{version_name}|{source_name}|{custom_tags or []}".encode(
+        if legacy and len(stem) > max_stem_length:
+            legacy_identity = f"{model_name}|{version_name}|{source_name}|{custom_tags or []}".encode(
                 "utf-8", errors="replace"
             )
-            suffix = "-" + hashlib.sha256(identity).hexdigest()[:8]
-            stem = stem[: max(1, max_stem_length - len(suffix))].rstrip(". ") + suffix
-
-        stem = stem.rstrip(". ")
-        if not stem:
-            stem = "download"
-        return stem + extension
+            suffix = "-" + hashlib.sha256(legacy_identity).hexdigest()[:8]
+        if not legacy and max_stem_length <= len(suffix):
+            return digest[:max_stem_length] + extension
+        stem = stem[:max(1, max_stem_length - len(suffix))].rstrip(". ")
+        return stem + suffix + extension
