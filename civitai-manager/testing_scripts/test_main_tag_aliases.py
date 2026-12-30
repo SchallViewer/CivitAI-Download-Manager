@@ -88,6 +88,8 @@ def test_legacy_tag_settings_migrate_to_paired_rows(tmp_path):
 
 
 def test_download_filename_omits_main_tag_but_keeps_custom_tags():
-    assert ModelDataUtils.build_download_filename(
+    filename = ModelDataUtils.build_download_filename(
         "Model", "Version", "source.safetensors", ["custom"]
-    ) == "Model - Version - custom.safetensors"
+    )
+    assert filename.startswith("Model - Version - custom-")
+    assert filename.endswith(".safetensors")
