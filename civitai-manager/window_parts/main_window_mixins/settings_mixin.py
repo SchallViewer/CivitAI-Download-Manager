@@ -6,6 +6,14 @@ from api import CivitaiAPI
 
 class SettingsMixin:
     def show_api_key_warning(self):
+        if self.settings_manager.credential_error:
+            QMessageBox.warning(
+                self,
+                "API Key Unavailable",
+                "Cannot read Windows Credential Manager. Check access and restart the application. "
+                "Your saved API key has not been changed.",
+            )
+            return
         QMessageBox.warning(
             self,
             "API Key Required",

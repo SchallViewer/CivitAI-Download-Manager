@@ -2,11 +2,11 @@ import copy
 import json
 import os
 import tempfile
+from datetime import datetime
+from pathlib import Path
+
+from compatibility_manager import CompatibilityManager, ConfigValidationError
 from credential_store import WindowsCredentialStore, CredentialStoreError
-
-
-class ConfigValidationError(Exception):
-    """Raised when config.json is missing/invalid for startup."""
 
 
 class SettingsManager:
@@ -44,7 +44,8 @@ class SettingsManager:
 
     def __init__(self, validate_on_init=True):
         self.config_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "config.json")
-        self._loaded_keys = set()
+        self.migration_warning = None
+        self.credential_error = False
         self.defaults = {
             "api_key": "",
             "download_dir": os.path.expanduser("~/CivitaiDownloads"),
@@ -66,10 +67,10 @@ class SettingsManager:
             ],
             "registry_path": r"HKCU\\Software\\CivitaiManager\\DownloadManager",
         }
-        self._config_data = self._load_or_create_config()
-        if validate_on_init:
-            self.validate_config_integrity(raise_on_error=True)
-        self._write_config()
+        try:
+            self._config_data = self._load_or_create_config(validate_on_init)
+        except OSError as exc:
+            raise ConfigValidationError(f"Could not save configuration or backup: {exc}") from exc
 
     def _canonical_model_type(self, raw_type: str) -> str:
         t = str(raw_type or "").strip()
@@ -118,8 +119,11 @@ class SettingsManager:
         """
         if key == "api_key":
             try:
-                return WindowsCredentialStore.get_api_key()
+                key_value = WindowsCredentialStore.get_api_key()
+                self.credential_error = False
+                return key_value
             except CredentialStoreError:
+                self.credential_error = True
                 return default if default is not None else self.defaults.get("api_key")
 
         if key in self._config_data:
@@ -145,6 +149,12 @@ class SettingsManager:
 
         target_key = "download_dir" if key == "download_folder" else key
         normalized_value = self._normalize_value(target_key, value)
+        if target_key in ("download_dir", "model_download_paths"):
+            self._apply_settings({
+                "config_version": CompatibilityManager.CURRENT_VERSION,
+                target_key: normalized_value,
+            })
+            return
         self._config_data[target_key] = normalized_value
         self._write_config()
 
@@ -190,9 +200,8 @@ class SettingsManager:
         Args:
             file_path: Path to save the settings JSON file
         """
-        settings_data = copy.deepcopy(self._config_data)
-        with open(file_path, 'w') as f:
-            json.dump(settings_data, f, indent=4)
+        with open(file_path, "w", encoding="utf-8") as f:
+            json.dump(self._without_api_key(self._config_data), f, indent=4)
     
     def import_settings(self, file_path: str) -> None:
         """
@@ -202,41 +211,24 @@ class SettingsManager:
             file_path: Path to the settings JSON file to import
         """
         try:
-            with open(file_path, 'r') as f:
+            with open(file_path, "r", encoding="utf-8") as f:
                 settings_data = json.load(f)
 
             if not isinstance(settings_data, dict):
                 raise ValueError("Settings import root must be a JSON object.")
 
-            candidate = copy.deepcopy(self._config_data)
-            for key, value in settings_data.items():
-                if key == "api_key":
-                    continue
-                if key == "download_folder":
-                    target_key = "download_dir"
-                else:
-                    target_key = key
-                if target_key not in self.defaults:
-                    continue
-                candidate[target_key] = self._normalize_value(target_key, value)
+            self._apply_settings(self._without_api_key(settings_data))
+        except (OSError, ValueError, ConfigValidationError) as e:
+            raise ConfigValidationError(f"Failed to import settings: {e}") from e
 
-            # Keep the legacy folder synchronized with the checkpoint model path.
-            model_paths = candidate.get("model_download_paths")
-            if "model_download_paths" in settings_data and isinstance(model_paths, list):
-                checkpoint_dir = ""
-                for row in model_paths:
-                    if isinstance(row, dict) and str(row.get("model_type") or "").strip().lower() == "checkpoint":
-                        checkpoint_dir = str(row.get("download_dir") or "").strip()
-                        break
-                candidate["download_dir"] = (
-                    checkpoint_dir or str(self.defaults["download_dir"])
-                )
-
-            self.validate_config_integrity(raise_on_error=True, cfg=candidate)
-            self._write_config_data(candidate)
-            self._config_data = candidate
-        except Exception as e:
-            raise Exception(f"Failed to import settings: {str(e)}")
+    def _apply_settings(self, changes):
+        candidate, warning = CompatibilityManager.prepare(changes, self._config_data)
+        for key in changes.keys() & candidate.keys():
+            candidate[key] = self._normalize_value(key, candidate[key])
+        self.validate_config_integrity(raise_on_error=True, cfg=candidate)
+        self._write_config_data(candidate)
+        self._config_data = candidate
+        self.migration_warning = warning
     
     def clear(self) -> None:
         """Clear all settings and restore defaults."""
@@ -356,6 +348,7 @@ class SettingsManager:
             pass
 
         cfg = {
+            "config_version": CompatibilityManager.CURRENT_VERSION,
             "download_dir": default_download_dir,
             "model_download_paths": [{"model_type": "Checkpoint", "download_dir": default_download_dir}],
             "model_type_enabled": copy.deepcopy(self.defaults["model_type_enabled"]),
@@ -370,64 +363,55 @@ class SettingsManager:
         }
         return cfg
 
-    def _load_or_create_config(self):
-        path = os.path.normpath(self.config_path)
-        if not os.path.isfile(path):
-            self._loaded_keys = set()
-            cfg = self._build_default_config()
-            self._config_data = cfg
-            self._write_config()
-            return cfg
+    @staticmethod
+    def _without_api_key(value):
+        if isinstance(value, dict):
+            return {
+                key: SettingsManager._without_api_key(item)
+                for key, item in value.items() if key.lower() != "api_key"
+            }
+        if isinstance(value, list):
+            return [SettingsManager._without_api_key(item) for item in value]
+        return value
 
+    def _backup_config(self, data, version):
+        directory = Path(self.config_path).resolve().parent / "backups" / "config"
+        directory.mkdir(parents=True, exist_ok=True)
+        prefix = datetime.now().strftime(f"config_v{version}_%Y%m%d_%H%M%S_")
+        fd, filename = tempfile.mkstemp(dir=directory, prefix=prefix, suffix=".json")
         try:
-            with open(path, "r", encoding="utf-8") as f:
-                data = json.load(f)
-        except json.JSONDecodeError as e:
-            raise ConfigValidationError(f"Invalid JSON syntax in config file: {e}")
-        except Exception as e:
-            raise ConfigValidationError(f"Cannot read config file: {e}")
+            with os.fdopen(fd, "w", encoding="utf-8") as backup:
+                json.dump(data, backup, indent=2, ensure_ascii=False)
+                backup.flush()
+                os.fsync(backup.fileno())
+        except Exception:
+            os.remove(filename)
+            raise
 
-        if not isinstance(data, dict):
-            raise ConfigValidationError("Config file root must be a JSON object.")
+    def _load_or_create_config(self, validate=True):
+        path = Path(self.config_path)
+        exists = path.exists()
+        if exists:
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError) as exc:
+                raise ConfigValidationError(f"Cannot read config.json: {exc}") from exc
+            if not isinstance(data, dict):
+                raise ConfigValidationError("Config file root must be a JSON object.")
+            version = CompatibilityManager.version(data)
+            clean = self._without_api_key(data)
+            needs_write = version < CompatibilityManager.CURRENT_VERSION or clean != data
+            if validate and needs_write:
+                self._backup_config(clean, version)
+            cfg, self.migration_warning = CompatibilityManager.prepare(clean, self._build_default_config())
+        else:
+            cfg = self._build_default_config()
+            needs_write = True
 
-        self._loaded_keys = set(data.keys())
-
-        cfg = self._build_default_config()
-
-        for key in cfg.keys():
-            if key in data:
-                cfg[key] = data[key]
-
-        # Keep unknown keys so compatibility runners can migrate/remove them.
-        for key, value in data.items():
-            if key not in cfg:
-                cfg[key] = value
-
-        if "main_tag_aliases" not in data:
-            default_priority_tags = ",".join(
-                row["tag"] for row in self.defaults["main_tag_aliases"]
-            )
-            priority_tags = [
-                tag.strip()
-                for tag in str(data.get("priority_tags", default_priority_tags)).split(",")
-                if tag.strip()
-            ]
-            aliases = [
-                alias.strip()
-                for alias in str(data.get("tag_aliases", "")).split(",")
-                if alias.strip()
-            ]
-            while len(aliases) < len(priority_tags):
-                aliases.append(priority_tags[len(aliases)])
-            while len(priority_tags) < len(aliases):
-                priority_tags.append(aliases[len(priority_tags)])
-            cfg["main_tag_aliases"] = [
-                {"tag": tag, "alias": alias}
-                for tag, alias in zip(priority_tags, aliases)
-            ]
-        cfg.pop("priority_tags", None)
-        cfg.pop("tag_aliases", None)
-
+        if validate:
+            self.validate_config_integrity(raise_on_error=True, cfg=cfg)
+            if needs_write:
+                self._write_config_data(cfg)
         return cfg
 
     def _write_config(self):
@@ -435,6 +419,7 @@ class SettingsManager:
 
     def _write_config_data(self, config_data):
         out = {
+            "config_version": CompatibilityManager.CURRENT_VERSION,
             "download_folder": config_data.get("download_dir", self.defaults["download_dir"]),
             "model_download_paths": config_data.get("model_download_paths", []),
             "model_type_enabled": config_data.get("model_type_enabled", {}),
@@ -454,7 +439,7 @@ class SettingsManager:
         fd, temp_path = tempfile.mkstemp(prefix=".config-", suffix=".tmp", dir=directory)
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as f:
-                json.dump(out, f, indent=2, ensure_ascii=False)
+                json.dump(self._without_api_key(out), f, indent=2, ensure_ascii=False)
                 f.flush()
                 os.fsync(f.fileno())
             os.replace(temp_path, target)
