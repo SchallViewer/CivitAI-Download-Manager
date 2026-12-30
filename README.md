@@ -61,3 +61,11 @@ Everything is saved and being saved locally. The API Key is saved using **Window
 2. **Extract** to your preferred location
 3. **Double-click** `run.bat` to launch
 4. **Add your CivitAI API key** in Settings
+
+### Optional interface
+
+Double-click `run.bat` for the classic interface. From the project folder, run
+`.\run.bat --new-style` to use the sidebar, portrait gallery, list view and muted
+category labels. When launching from `civitai-manager`, use `python main.py --new-style`.
+This choice applies only to the current launch. Both layouts use the same settings
+and downloads.
