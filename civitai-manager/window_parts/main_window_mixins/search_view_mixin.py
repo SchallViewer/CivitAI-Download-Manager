@@ -121,18 +121,6 @@ class SearchViewMixin:
 
         try:
             if not hasattr(self, 'enter_search_mode'):
-                if hasattr(self, 'custom_tags_input'):
-                    self.custom_tags_input.setReadOnly(False)
-                    self.custom_tags_input.setPlaceholderText(
-                        "Add custom tags (comma separated) to append to filename"
-                    )
-                    if hasattr(self, '_saved_custom_tags'):
-                        self.custom_tags_input.setText(self._saved_custom_tags or "")
-        except Exception:
-            pass
-
-        try:
-            if not hasattr(self, 'enter_search_mode'):
                 self.delete_version_btn.setVisible(False)
         except Exception:
             pass

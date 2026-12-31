@@ -514,14 +514,14 @@ class DetailsPanelBuilder:
         host.download_btn.clicked.connect(host.download_selected_version)
         version_layout.addWidget(host.download_btn)
 
-        # Custom download tags input (visible only in Search Explorer)
-        host.custom_tags_input = FocusAwareLineEdit()
-        host.custom_tags_input.setPlaceholderText("Add custom tags (comma separated) to append to filename")
-        host.custom_tags_input.returnPressed.connect(host.commit_filename_edit)
-        host.custom_tags_input.focusLost.connect(host.cancel_filename_edit)
-        host.custom_tags_input.escapePressed.connect(host.cancel_filename_edit)
-        host.custom_tags_input.textChanged.connect(host._set_filename_confirm_enabled)
-        host.custom_tags_input.setStyleSheet(
+        # Filename editor for downloaded models
+        host.downloaded_filename_edit = FocusAwareLineEdit()
+        host.downloaded_filename_edit.setReadOnly(True)
+        host.downloaded_filename_edit.returnPressed.connect(host.commit_filename_edit)
+        host.downloaded_filename_edit.focusLost.connect(host.cancel_filename_edit)
+        host.downloaded_filename_edit.escapePressed.connect(host.cancel_filename_edit)
+        host.downloaded_filename_edit.textChanged.connect(host._set_filename_confirm_enabled)
+        host.downloaded_filename_edit.setStyleSheet(
             f"""
             QLineEdit {{
                 background-color: {BACKGROUND_COLOR.name()};
@@ -562,12 +562,9 @@ class DetailsPanelBuilder:
         host.filename_edit_btn.setFocusPolicy(Qt.NoFocus)
         host.filename_edit_btn.clicked.connect(host.toggle_filename_edit)
         filename_row = QHBoxLayout()
-        filename_row.addWidget(host.custom_tags_input, stretch=1)
+        filename_row.addWidget(host.downloaded_filename_edit, stretch=1)
         filename_row.addWidget(host.filename_extension_label)
         filename_row.addWidget(host.filename_edit_btn)
-        version_layout.addLayout(filename_row)
-
-        # Downloaded filename display (visible only in Downloaded Explorer)
         host.downloaded_filename_group = QGroupBox("Downloaded File")
         host.downloaded_filename_group.setStyleSheet(
             f"""
@@ -585,26 +582,7 @@ class DetailsPanelBuilder:
             }}
             """
         )
-        downloaded_filename_layout = QVBoxLayout(host.downloaded_filename_group)
-        
-        host.downloaded_filename_label = QLabel()
-        host.downloaded_filename_label.setWordWrap(True)
-        host.downloaded_filename_label.setTextInteractionFlags(Qt.TextSelectableByMouse | Qt.TextSelectableByKeyboard)
-        host.downloaded_filename_label.setStyleSheet(
-            f"""
-            QLabel {{
-                background-color: {BACKGROUND_COLOR.name()};
-                color: {TEXT_COLOR.name()};
-                border: 1px solid #444;
-                border-radius: 4px;
-                padding: 8px;
-                font-family: Consolas, 'Courier New', monospace;
-            }}
-            """
-        )
-        host.downloaded_filename_label.setText("No file downloaded for this version")
-        downloaded_filename_layout.addWidget(host.downloaded_filename_label)
-        
+        QVBoxLayout(host.downloaded_filename_group).addLayout(filename_row)
         host.downloaded_filename_group.setVisible(False)
         version_layout.addWidget(host.downloaded_filename_group)
 
