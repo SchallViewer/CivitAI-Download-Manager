@@ -253,20 +253,20 @@ class DetailsMixin:
         if getattr(self, "_filename_editing", False):
             self.commit_filename_edit()
             return
-        current_name = self.custom_tags_input.text().strip()
+        current_name = self.downloaded_filename_edit.text().strip()
         if not current_name or current_name == "No file downloaded for this version":
             return
         self._filename_original = current_name
         self._filename_original_stem, self._filename_extension = os.path.splitext(current_name)
-        self.custom_tags_input.setText(self._filename_original_stem)
-        self.custom_tags_input.setReadOnly(False)
+        self.downloaded_filename_edit.setText(self._filename_original_stem)
+        self.downloaded_filename_edit.setReadOnly(False)
         self.filename_extension_label.setText(self._filename_extension)
         self.filename_extension_label.setVisible(True)
         self._filename_editing = True
         self._set_filename_confirm_enabled()
         self._set_filename_button_icon("yes.png", "Confirm filename")
-        self.custom_tags_input.setFocus()
-        self.custom_tags_input.selectAll()
+        self.downloaded_filename_edit.setFocus()
+        self.downloaded_filename_edit.selectAll()
 
     def _set_filename_button_icon(self, icon_name, tooltip):
         icons_dir = os.path.join(
@@ -280,7 +280,7 @@ class DetailsMixin:
     def _set_filename_confirm_enabled(self):
         if not getattr(self, "_filename_editing", False):
             return
-        stem = self.custom_tags_input.text().strip()
+        stem = self.downloaded_filename_edit.text().strip()
         self.filename_edit_btn.setEnabled(
             bool(stem) and stem != getattr(self, "_filename_original_stem", "")
         )
@@ -289,8 +289,8 @@ class DetailsMixin:
         if not getattr(self, "_filename_editing", False):
             return
         self._filename_editing = False
-        self.custom_tags_input.setText(self._filename_original)
-        self.custom_tags_input.setReadOnly(True)
+        self.downloaded_filename_edit.setText(self._filename_original)
+        self.downloaded_filename_edit.setReadOnly(True)
         self.filename_extension_label.clear()
         self.filename_extension_label.setVisible(False)
         self.filename_edit_btn.setEnabled(True)
@@ -299,7 +299,7 @@ class DetailsMixin:
     def commit_filename_edit(self):
         if not getattr(self, "_filename_editing", False):
             return
-        stem = self.custom_tags_input.text().strip()
+        stem = self.downloaded_filename_edit.text().strip()
         if not stem or re.search(r'[<>:"/\\|?*\x00-\x1f]', stem) or stem.endswith((".", " ")):
             self._filename_error("Filename contains invalid characters or is empty.")
             return
@@ -363,8 +363,8 @@ class DetailsMixin:
         self._current_download_info["file_path"] = new_path
         self._current_download_info["original_file_name"] = new_name
         self._last_downloaded_file_path = new_path
-        self.custom_tags_input.setText(new_name)
-        self.custom_tags_input.setReadOnly(True)
+        self.downloaded_filename_edit.setText(new_name)
+        self.downloaded_filename_edit.setReadOnly(True)
         self.filename_extension_label.clear()
         self.filename_extension_label.setVisible(False)
         self.filename_edit_btn.setEnabled(True)
@@ -420,7 +420,9 @@ class DetailsMixin:
         self.filename_edit_btn.setEnabled(False)
         self.filename_extension_label.clear()
         self.filename_extension_label.setVisible(False)
-        self.custom_tags_input.setReadOnly(self._is_downloaded_detail())
+        self.downloaded_filename_edit.clear()
+        self.downloaded_filename_edit.setPlaceholderText("Select a version to view filename")
+        self.downloaded_filename_group.setVisible(self._is_downloaded_detail())
         self._current_download_info = None
         creator_name = model_data.get('creator_name', 'Unknown')
         self.model_creator.setText(f"by {creator_name}")
@@ -733,41 +735,12 @@ class DetailsMixin:
             self.current_version = version
             in_downloaded = getattr(self, 'current_left_view', 'search') == 'downloaded'
             info = self._set_downloaded_file_path_for_version(version)
-            try:
-                if hasattr(self, 'custom_tags_input'):
-                    if in_downloaded:
-                        filename_text = "No file downloaded for this version"
-                        if info and info.get('file_path'):
-                            filename_text = os.path.basename(info.get('file_path'))
-                        elif info and info.get('original_file_name'):
-                            filename_text = info.get('original_file_name')
-                        self.custom_tags_input.setReadOnly(True)
-                        self.custom_tags_input.setPlaceholderText("Downloaded filename")
-                        self.custom_tags_input.setText(filename_text)
-                        self.filename_edit_btn.setVisible(self._is_downloaded_detail())
-                        self.filename_edit_btn.setEnabled(
-                            bool(
-                                self._current_download_info
-                                and (
-                                    self._current_download_info.get("file_path")
-                                    or self._current_download_info.get("original_file_name")
-                                )
-                            )
-                        )
-                        try:
-                            if hasattr(self, 'show_in_folder_btn'):
-                                self.show_in_folder_btn.setVisible(True)
-                                self.show_in_folder_btn.setEnabled(
-                                    bool(getattr(self, '_last_downloaded_file_path', None))
-                                )
-                        except Exception:
-                            pass
-                    else:
-                        self.custom_tags_input.setReadOnly(False)
-                        self.filename_edit_btn.setVisible(False)
-                        self.filename_edit_btn.setEnabled(False)
-            except Exception:
-                pass
+            if self._is_downloaded_detail():
+                info = info or {}
+                filename = os.path.basename(info.get("file_path") or "") or info.get("original_file_name")
+                self.downloaded_filename_edit.setText(filename or "No file downloaded for this version")
+                self.filename_edit_btn.show()
+                self.filename_edit_btn.setEnabled(bool(filename))
             try:
                 self._update_show_in_folder_state()
             except Exception as e:

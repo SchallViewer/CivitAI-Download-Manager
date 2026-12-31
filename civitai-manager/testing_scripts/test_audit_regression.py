@@ -144,7 +144,6 @@ class FilenameRegressionTests(unittest.TestCase):
             "M" * 300,
             "V" * 300,
             "source.safetensors",
-            ["T" * 300],
         )
         self.assertLessEqual(len(filename), 240)
         self.assertTrue(filename.endswith(".safetensors"))

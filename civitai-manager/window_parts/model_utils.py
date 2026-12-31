@@ -210,9 +210,8 @@ class ModelDataUtils:
         model_name: str,
         version_name: str,
         source_name: str,
-        custom_tags=None,
-        destination_dir=None,
         *,
+        destination_dir=None,
         file_identity=None,
         legacy=False,
     ) -> str:
@@ -220,17 +219,13 @@ class ModelDataUtils:
             ModelDataUtils.sanitize_filename(model_name),
             ModelDataUtils.sanitize_filename(version_name),
         ]
-        parts.extend(
-            ModelDataUtils.sanitize_filename(tag)
-            for tag in (custom_tags or [])
-            if str(tag or "").strip()
-        )
         extension = os.path.splitext(os.path.basename(source_name or ""))[1]
         extension = re.sub(r'[<>:"/\\|?*\x00-\x1f]', '_', extension)
         extension = extension[:21]
         stem = " - ".join(parts).rstrip(". ")
 
-        identity = repr((model_name, version_name, source_name, custom_tags, file_identity))
+        # Keep the empty tag list in the hash for compatibility with existing downloads.
+        identity = repr((model_name, version_name, source_name, [], file_identity))
         digest = hashlib.sha256(identity.encode("utf-8", errors="replace")).hexdigest()
         suffix = "" if legacy else f"-{digest[:12]}"
         max_stem_length = 240 - len(extension)
@@ -247,7 +242,7 @@ class ModelDataUtils:
             else:
                 max_stem_length = 1
         if legacy and len(stem) > max_stem_length:
-            legacy_identity = f"{model_name}|{version_name}|{source_name}|{custom_tags or []}".encode(
+            legacy_identity = f"{model_name}|{version_name}|{source_name}|[]".encode(
                 "utf-8", errors="replace"
             )
             suffix = "-" + hashlib.sha256(legacy_identity).hexdigest()[:8]

@@ -118,12 +118,22 @@ def test_style_selection_applies_to_search_and_library(explorer_window, expected
     assert type(w) is expected_window
     assert hasattr(w, "thumbnail_size") == (expected_window is NewStyleWindow)
     model = w.model_cards[0].model_data
+    assert w.downloaded_filename_group.isHidden()
     w.enter_downloaded_mode()
+    w.db_manager.get_downloaded_file_info.return_value = {
+        "file_path": os.path.join("models", "weights.safetensors"),
+    }
     w.downloaded_manager.create_and_add_card(model, {})
     assert type(w.model_cards[-1]) is expected_card
     w.show_downloaded_model_details(model)
     assert w.version_list.currentRow() == 0
+    assert w.downloaded_filename_edit.isVisible()
+    assert w.downloaded_filename_edit.text() == "weights.safetensors"
+    w.toggle_filename_edit()
+    assert w.downloaded_filename_edit.text() == "weights"
+    assert not w.downloaded_filename_edit.isReadOnly()
     w.enter_search_mode()
+    assert w.downloaded_filename_group.isHidden()
     w.add_models_to_grid([model])
     assert type(w.model_cards[-1]) is expected_card
     w.show_model_details(model)

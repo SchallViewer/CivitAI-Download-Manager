@@ -55,6 +55,9 @@ class ModeMixin:
             control = getattr(self, control_name, None)
             if control:
                 control.setVisible(downloaded_detail)
+        filename_group = getattr(self, 'downloaded_filename_group', None)
+        if filename_group:
+            filename_group.setVisible(downloaded_detail)
         filename_edit_btn = getattr(self, 'filename_edit_btn', None)
         if filename_edit_btn:
             filename_edit_btn.setVisible(
@@ -67,13 +70,6 @@ class ModeMixin:
                 self.download_btn.setEnabled(False)
             except Exception as e:
                 self._log_exception('mode:apply downloaded download_btn', e)
-            try:
-                if hasattr(self, 'custom_tags_input'):
-                    self.custom_tags_input.setReadOnly(True)
-                    self.custom_tags_input.setPlaceholderText("Select a version to view filename")
-                    self.custom_tags_input.setText("")
-            except Exception as e:
-                self._log_exception('mode:apply downloaded custom_tags_input', e)
         else:
             try:
                 self.download_btn.setVisible(True)
@@ -82,16 +78,6 @@ class ModeMixin:
                                              and (warning is None or warning.isHidden()))
             except Exception as e:
                 self._log_exception('mode:apply search download_btn', e)
-            try:
-                if hasattr(self, 'custom_tags_input'):
-                    self.custom_tags_input.setReadOnly(False)
-                    self.custom_tags_input.setPlaceholderText(
-                        "Add custom tags (comma separated) to append to filename"
-                    )
-                    if hasattr(self, '_saved_custom_tags'):
-                        self.custom_tags_input.setText(self._saved_custom_tags or "")
-            except Exception as e:
-                self._log_exception('mode:apply search custom_tags_input', e)
             try:
                 self.delete_version_btn.setVisible(False)
             except Exception as e:
@@ -102,8 +88,3 @@ class ModeMixin:
                     self.show_in_folder_btn.setEnabled(False)
             except Exception as e:
                 self._log_exception('mode:apply search show_in_folder_btn', e)
-            try:
-                if hasattr(self, 'downloaded_filename_group'):
-                    self.downloaded_filename_group.setVisible(False)
-            except Exception as e:
-                self._log_exception('mode:apply search downloaded_filename_group', e)

@@ -47,11 +47,9 @@ class NewStyleWindow(MainWindow):
     def _update_explorer_header(self, downloaded_detail):
         if self.is_downloaded_mode():
             self.downloaded_explorer_action.setChecked(True)
-            self.file_heading.setText("File")
         else:
             self.search_action.setChecked(True)
             self.library_count.clear()
-            self.file_heading.setText("Custom tags")
         self.downloaded_badge.setVisible(downloaded_detail)
 
     def _reset_detail_view(self, model_data):

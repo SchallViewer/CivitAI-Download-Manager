@@ -149,21 +149,6 @@ class DownloadHandler:
             if not selected_files:
                 return
         
-        # Get custom tags
-        custom_tags_raw = ''
-        try:
-            if hasattr(main, 'custom_tags_input'):
-                custom_tags_raw = main.custom_tags_input.text().strip()
-        except Exception:
-            pass
-        
-        custom_tags = []
-        if custom_tags_raw:
-            for part in custom_tags_raw.split(','):
-                p = part.strip()
-                if p:
-                    custom_tags.append(p)
-        
         primary_tag = getattr(main, '_current_primary_tag', '') or ''
         if not primary_tag:
             primary_tag = main.settings_manager.select_main_tag(
@@ -195,7 +180,7 @@ class DownloadHandler:
                 if isinstance(hashes, dict) else None
             )
             fname = self.utils.build_download_filename(
-                model_name, version_name, source_name, custom_tags,
+                model_name, version_name, source_name,
                 destination_dir=download_dir,
                 file_identity=(model_id, version_id, f.get('id') or file_sha256),
             )
@@ -206,7 +191,7 @@ class DownloadHandler:
                 if main.db_manager.is_model_downloaded(model_id, version_id, file_path=save_path):
                     continue
                 legacy_name = self.utils.build_download_filename(
-                    model_name, version_name, source_name, custom_tags,
+                    model_name, version_name, source_name,
                     destination_dir=download_dir, legacy=True,
                 )
                 legacy_path = os.path.join(download_dir, legacy_name)

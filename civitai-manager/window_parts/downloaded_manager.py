@@ -223,11 +223,6 @@ class DownloadedManager:
         # Update current view
         LOGGER.debug("Setting current_left_view to downloaded")
         try:
-            if hasattr(main, 'custom_tags_input'):
-                main._saved_custom_tags = main.custom_tags_input.text()
-        except Exception:
-            LOGGER.debug("Could not save custom tags", exc_info=True)
-        try:
             if hasattr(main, 'enter_downloaded_mode'):
                 main.enter_downloaded_mode()
             else:
@@ -519,12 +514,6 @@ class DownloadedManager:
                     main.show_in_folder_btn.setEnabled(False)
         except Exception:
             LOGGER.debug("Could not configure the show-in-folder button", exc_info=True)
-
-        try:
-            if hasattr(main, 'downloaded_filename_group'):
-                main.downloaded_filename_group.setVisible(False)
-        except Exception:
-            LOGGER.debug("Could not hide the downloaded filename group", exc_info=True)
 
     def _schedule_scroll_update(self, value):
         main = self.main_window
