@@ -2,6 +2,7 @@
 from main_window import MainWindow
 from constants import BACKGROUND_COLOR, SECONDARY_TEXT
 from .components import ModelCard
+from .connection_view import ConnectionViewMixin
 from .details_panel import DetailsPanelBuilder
 from .explorer_style import light_icon
 from .left_panel_builder import LeftPanelBuilder
@@ -9,7 +10,7 @@ from .toolbar_builder import ToolbarBuilder
 from .welcome_panel_builder import WelcomePanelBuilder
 
 
-class NewStyleWindow(MainWindow):
+class NewStyleWindow(ConnectionViewMixin, MainWindow):
     model_card_class = ModelCard
     toolbar_builder = ToolbarBuilder
     left_panel_builder = LeftPanelBuilder
@@ -41,11 +42,16 @@ class NewStyleWindow(MainWindow):
         return super().compute_columns(self.thumbnail_size.value())
 
     def _sync_navigation(self, index):
+        if self.connection_active:
+            self.connection_action.setChecked(True)
+            return
         browser = self.downloaded_explorer_action if self.is_downloaded_mode() else self.search_action
         {1: self.downloads_action, 2: self.history_action}.get(index, browser).setChecked(True)
 
     def _update_explorer_header(self, downloaded_detail):
-        if self.is_downloaded_mode():
+        if self.connection_active:
+            self.connection_action.setChecked(True)
+        elif self.is_downloaded_mode():
             self.downloaded_explorer_action.setChecked(True)
         else:
             self.search_action.setChecked(True)
