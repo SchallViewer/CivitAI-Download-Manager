@@ -9,6 +9,7 @@ from ui_components import (
     SHOWCASE_SIZE, fit_showcase,
 )
 from .badge_colors import Badge
+from .connection_catalog import connection_kind
 from .explorer_style import light_icon
 from window_parts.model_labels import base_model, model_type
 
@@ -87,6 +88,7 @@ class ModelCard(ClassicCard):
         """)
         self._thumbnail = None
         self._unselect = None
+        self._preview = None
         layout = QVBoxLayout(self)
         layout.setContentsMargins(8, 8, 8, 8)
         layout.setSpacing(8)
@@ -157,14 +159,18 @@ class ModelCard(ClassicCard):
             self.clicked.emit(self.model_data)
         elif self.check.isVisible() and self.check.rect().contains(self.check.mapFrom(self, event.pos())):
             self._unselect(self.model_data)
+            return
+        if self._preview:
+            self._preview(self.model_data)
 
     def _clear_flash(self):
         self.setProperty("unsupported", False)
         self._refresh_style()
 
-    def sync_selection(self, current, unselect=None):
+    def sync_selection(self, current, unselect=None, preview=None):
         self._unselect = unselect
-        self._supported = model_type(self.model_data).casefold() in ("checkpoint", "lora")
+        self._preview = preview
+        self._supported = connection_kind(model_type(self.model_data)) is not None
         if not unselect and self._flash_timer.isActive():
             self._flash_timer.stop()
             self._clear_flash()
