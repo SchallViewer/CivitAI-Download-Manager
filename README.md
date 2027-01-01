@@ -1,9 +1,9 @@
 <div>
-  <img src="screenshot.png" width="735" height="900"></img>
+  <img src="screenshot.png" width="1152" height="690"></img>
 </div>
 
 
-# CivitAI Download Manager v1.0.0
+# CivitAI Download Manager v1.1.0
 Desktop application for brownsing, downloading and managing Checkpoints, LoRA's and Embedding models from <a href=civitai.com> CivitAI </a> using public REST-API. <br>
 [CivitAI API Documentation](https://developer.civitai.com/docs/intro)
 
