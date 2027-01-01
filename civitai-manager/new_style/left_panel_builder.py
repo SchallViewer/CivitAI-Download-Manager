@@ -1,11 +1,12 @@
 # left_panel_builder.py
 from PyQt5.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit, QComboBox, QScrollArea,
-    QGridLayout, QCheckBox, QPushButton, QSlider, QButtonGroup, QSizePolicy,
+    QGridLayout, QCheckBox, QPushButton, QSlider, QButtonGroup, QSizePolicy, QSplitter, QToolButton,
 )
 from PyQt5.QtCore import Qt, QSize
 from constants import BASE_MODEL_FILTER_OPTIONS, TEXT_COLOR
 from .badge_colors import Badge
+from .connection_panel import ConnectionPanel
 from window_parts.model_labels import primary_tag
 from .components import CheckableTreeFilter, SortCombo
 from .explorer_style import CONTROLS, light_icon, style_button
@@ -24,7 +25,7 @@ class ModelGrid(QGridLayout):
         if not card.property('tagResolved'):
             card.main_tag_label.setText(primary_tag(card.model_data, host.settings_manager))
             card.setProperty('tagResolved', True)
-        card.sync_selection(host.current_model or {})
+        host._sync_connection_card(card)
         super().addWidget(card, row, column)
 
 
@@ -47,12 +48,22 @@ class LeftPanelBuilder:
         title_layout.setContentsMargins(0, 0, 0, 0)
         host.title_label = QLabel("Model Explorer")
         host.title_label.setStyleSheet("font: bold 22px 'Segoe UI'; color: #fafafa;")
+        host.connection_toggle = QToolButton()
+        host.connection_toggle.setFixedSize(32, 32)
+        host.connection_toggle.setCursor(Qt.PointingHandCursor)
+        host.connection_toggle.setStyleSheet("""
+            QToolButton { background: #303035; border: none; border-radius: 6px; }
+            QToolButton:hover { background: #514168; }
+        """)
+        host.connection_toggle.clicked.connect(host._toggle_connection_panel)
+        host.connection_toggle.hide()
+        title_layout.addWidget(host.connection_toggle)
         title_layout.addWidget(host.title_label)
         host.library_count = QLabel()
         host.library_count.setStyleSheet("color: #aaaab1; font: 600 18px 'Segoe UI';")
         title_layout.addWidget(host.library_count)
         title_layout.addStretch()
-        id_toggle = QPushButton("Load by ID")
+        host.model_id_toggle = id_toggle = QPushButton("Load by ID")
         id_toggle.setCheckable(True)
         title_layout.addWidget(style_button(id_toggle, 'primary'))
         views = QButtonGroup(host.title_container)
@@ -147,7 +158,7 @@ class LeftPanelBuilder:
 
         model_list_layout.addWidget(filters_container)
 
-        id_container = QWidget()
+        host.model_id_container = id_container = QWidget()
         id_layout = QHBoxLayout(id_container)
         id_layout.setContentsMargins(0, 0, 0, 0)
         id_layout.setSpacing(8)
@@ -193,5 +204,16 @@ class LeftPanelBuilder:
         host.list_button.toggled.connect(host.relayout_model_cards)
         host.thumbnail_size.valueChanged.connect(host.relayout_model_cards)
 
-        splitter.addWidget(host.model_list_container)
+        browser = host.connection_splitter = QSplitter(Qt.Horizontal)
+        host.connection_panel = ConnectionPanel(host.db_manager)
+        host.connection_panel.hide()
+        host.connection_panel.browse.connect(host._browse_resources)
+        host.connection_panel.selection_changed.connect(host._sync_connection_cards)
+        browser.addWidget(host.connection_panel)
+        browser.addWidget(host.model_list_container)
+        browser.setCollapsible(0, True)
+        browser.setCollapsible(1, False)
+        browser.setStretchFactor(1, 1)
+        browser.splitterMoved.connect(host._connection_panel_moved)
+        splitter.addWidget(browser)
         return host.model_list_container
