@@ -1,6 +1,8 @@
-from PyQt5.QtCore import Qt, QSize
-from PyQt5.QtGui import QPainter
-from PyQt5.QtWidgets import QComboBox, QLabel, QHBoxLayout, QVBoxLayout, QSizePolicy
+from functools import lru_cache
+
+from PyQt5.QtCore import Qt, QSize, QTimer
+from PyQt5.QtGui import QIcon, QPainter, QRegion
+from PyQt5.QtWidgets import QComboBox, QToolButton, QLabel, QHBoxLayout, QVBoxLayout, QSizePolicy
 
 from ui_components import (
     CheckableTreeFilter as ClassicFilter, ModelCard as ClassicCard,
@@ -68,14 +70,23 @@ class CheckableTreeFilter(ClassicFilter):
         self.setText(text)
 
 
+@lru_cache(maxsize=1)
+def square_icon():
+    # The supplied drawing sits inside a page-sized SVG viewBox.
+    pixmap = light_icon("square_hollow.svg").pixmap(48, 48)
+    return QIcon(pixmap.copy(QRegion(pixmap.mask()).boundingRect()))
+
+
 class ModelCard(ClassicCard):
     def init_ui(self):
         self.setStyleSheet("""
             ModelCard { border: 2px solid #38383b; border-radius: 9px; background: #242426; }
             ModelCard:hover { background: #313135; border-color: #85858b; }
             ModelCard[selected="true"] { border: 2px solid #03dac5; background: #203633; }
+            ModelCard[unsupported="true"] { border: 2px solid #ff686f; background: #66252e; }
         """)
         self._thumbnail = None
+        self._unselect = None
         layout = QVBoxLayout(self)
         layout.setContentsMargins(8, 8, 8, 8)
         layout.setSpacing(8)
@@ -90,6 +101,21 @@ class ModelCard(ClassicCard):
         self.check.setFixedSize(24, 24)
         self.check.setStyleSheet("background: #03dac5; border-radius: 5px;")
         self.check.hide()
+        self.square = QToolButton(self.image_label)
+        self.square.setFixedSize(24, 24)
+        self.square.setIcon(square_icon())
+        self.square.setIconSize(QSize(21, 21))
+        self.square.setCursor(Qt.PointingHandCursor)
+        self.square.setAccessibleName("Add to active models")
+        self.square.setToolTip("Add to active models")
+        self.square.setStyleSheet("""
+            QToolButton { background: rgba(18, 18, 22, 210); border: none; border-radius: 5px; }
+            QToolButton:hover { background: #534073; }
+        """)
+        self.square.clicked.connect(lambda: self.clicked.emit(self.model_data))
+        self.square.hide()
+        self._flash_timer = QTimer(self, singleShot=True, interval=500)
+        self._flash_timer.timeout.connect(self._clear_flash)
 
         info = QVBoxLayout()
         info.setSpacing(6)
@@ -118,15 +144,45 @@ class ModelCard(ClassicCard):
         info.addLayout(tags_layout)
         self.set_display(240, False)
 
-    def sync_selection(self, current):
+    def mousePressEvent(self, event):
+        if not self._unselect:
+            return super().mousePressEvent(event)
+        event.accept()
+        if event.button() != Qt.LeftButton:
+            return
+        if not self._supported:
+            self.setProperty("unsupported", True)
+            self._refresh_style()
+            self._flash_timer.start()
+            self.clicked.emit(self.model_data)
+        elif self.check.isVisible() and self.check.rect().contains(self.check.mapFrom(self, event.pos())):
+            self._unselect(self.model_data)
+
+    def _clear_flash(self):
+        self.setProperty("unsupported", False)
+        self._refresh_style()
+
+    def sync_selection(self, current, unselect=None):
+        self._unselect = unselect
+        self._supported = model_type(self.model_data).casefold() in ("checkpoint", "lora")
+        if not unselect and self._flash_timer.isActive():
+            self._flash_timer.stop()
+            self._clear_flash()
+        self.check.setToolTip("Remove from active models" if unselect else "")
+        self.check.setCursor(Qt.PointingHandCursor if unselect else Qt.ArrowCursor)
+
         def model_id(model):
             return model.get('id') or model.get('model_id') or model.get('_db_id')
         key = model_id(current)
         selected = bool(key and str(key) == str(model_id(self.model_data)))
+        self.square.setVisible(bool(unselect) and self._supported and not selected)
         if bool(self.property('selected')) == selected:
             return
         self.setProperty('selected', selected)
         self.check.setVisible(selected)
+        self._refresh_style()
+
+    def _refresh_style(self):
         self.style().unpolish(self)
         self.style().polish(self)
         self.update()
@@ -144,6 +200,7 @@ class ModelCard(ClassicCard):
         self.setFixedHeight(slot.height() + (20 if compact else 104))
         self.image_label.setFixedSize(slot)
         self.check.move(slot.width() - 30, 6)
+        self.square.move(self.check.pos())
         if self._thumbnail is not None:
             self._draw_thumbnail()
 
