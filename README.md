@@ -31,6 +31,21 @@ Everything is saved and being saved locally. The API Key is saved using **Window
 - Allows to view downloaded Models.
 - Downloaded Models includes preview images.
 
+### Connect to local ComfyUI
+
+1. Launch Manager with `run_new_style.bat` and open **Connection**.
+2. In a ComfyUI browser tab, open a workflow containing **CivitAI Manager - LoRA Stacker** or **CivitAI Manager - Load Checkpoint**. The stacker can also use a directly connected standard checkpoint loader.
+3. Set **ComfyUI port** to the local server's port (default `8188`) and click **Connect**. Look for **Connected · In sync**. When several nodes match, select the intended node in ComfyUI.
+4. Select a downloaded model using the square on its card. Change versions, rearrange LoRAs, or adjust their strengths. **Separate CLIP** unlocks independent strengths. Click **Active** to bypass a LoRA without removing it. Swap a connected checkpoint by choosing a different one.
+
+Use the mouse wheel to scroll the stack without changing versions or strengths. Click a version to open its list. Drag a strength slider, use **−** or **+** for 0.05 steps, or type a value and press Enter. Both strengths use a decimal point. For example, `.4` becomes `0.40` and `-.25` becomes `-0.25`.
+
+The connection stays active when you switch Manager views. Click **Disconnect** to work locally. Changes apply to the open workflow. Save it in ComfyUI to keep them.
+
+- The open workflow supplies the initial selection. **Use workflow** discards conflicting local edits. **Send local** applies the pending selection to the current workflow. Review the target before sending.
+- If ComfyUI is unavailable, Manager retries automatically. Check the port, browser tab, and node installation. For missing or ambiguous files, check ComfyUI’s model paths and subfolders. LoRAs outside Manager's catalog appear by filename.
+- Sync uses a local WebSocket on `127.0.0.1`. It exchanges model paths, stack order, bypass states, and strengths. It never transfers model files or queues a generation.
+
 ### Detail Panel
 - Include 5 showcase images by model version. (Available offline)
 - Preview Model ID, Creator, Model type tag, Category tag, Basemodel tag.  (Available offline)
