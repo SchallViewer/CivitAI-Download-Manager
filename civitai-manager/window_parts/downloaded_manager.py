@@ -7,7 +7,7 @@ from functools import wraps
 from PyQt5 import sip
 from PyQt5.QtGui import QImage, QImageReader, QPixmap
 from PyQt5.QtCore import QObject, QRunnable, QThread, QThreadPool, QTimer, Qt, pyqtSignal, pyqtSlot
-from ui_components import ModelCard, SHOWCASE_SIZE
+from ui_components import ModelCard, SHOWCASE_SIZE, clear_card_grid
 from window_parts.downloaded_aggregator import aggregate_downloaded
 from window_parts.downloaded_filters import ActiveFilters
 from window_parts.filter_profiles import DownloadedFilterProfile, SearchFilterProfile
@@ -160,14 +160,6 @@ class DownloadedManager:
         self._pending_configure_downloaded_filters = False
         self._reload_downloaded_after_worker = False
 
-    @staticmethod
-    def _clear_grid(grid_layout):
-        while grid_layout.count():
-            item = grid_layout.takeAt(0)
-            widget = item.widget() if item else None
-            if widget:
-                widget.setParent(None)
-
     def _show_summary_status(self, filtered_count):
         main = self.main_window
         query = main.search_input.text().strip()
@@ -317,7 +309,7 @@ class DownloadedManager:
         self._pending_apply_downloaded_filters = apply_filters
         self._pending_configure_downloaded_filters = configure_filters
         try:
-            self._clear_grid(main.model_grid_layout)
+            clear_card_grid(main.model_grid_layout)
             main.model_cards = []
             revision = self._downloaded_db_change_token()
         except Exception:
@@ -399,6 +391,9 @@ class DownloadedManager:
     def restore_downloaded_selection(self, target_model_id, target_version_id=None):
         """Try to restore model selection in downloaded explorer."""
         main = self.main_window
+        # In Connection a card click assigns a model, so only explicit clicks should count.
+        if getattr(main, 'connection_active', False) is True:
+            return
         if not hasattr(main, 'model_cards') or not main.model_cards:
             return
 
@@ -416,7 +411,7 @@ class DownloadedManager:
         main = self.main_window
         
         # Clear existing
-        self._clear_grid(main.downloaded_grid_layout)
+        clear_card_grid(main.downloaded_grid_layout)
         
         models = []
         try:
@@ -549,6 +544,7 @@ class DownloadedManager:
         self._card_cache = OrderedDict()
         self._window_start = 0
         self._window_models = []
+        self._gallery_order = []
         if getattr(self, '_grid_margins', None) is not None:
             main.model_grid_layout.setContentsMargins(self._grid_margins)
             self._grid_margins = None
@@ -629,6 +625,49 @@ class DownloadedManager:
         self.layout_card_window(main.compute_columns())
         main.status_bar.showMessage(f"Showing downloaded models {start + 1}-{end} of {len(self._window_models)}")
 
+    def _selected_first(self):
+        panel = self.main_window.connection_panel
+        return sorted(self._gallery_order, key=lambda pair: not panel.is_active(pair[1]))
+
+    def refresh_connection_order(self):
+        """Move active results to the front without losing scroll position or cached cards."""
+        main = self.main_window
+        if not getattr(self, '_gallery_order', None):
+            return
+        ordered = self._selected_first() if main.connection_active else self._gallery_order
+        if ordered == self._window_models:
+            return
+
+        # Window, cache and queue all refer to positions in the same filtered list.
+        old = self._window_models
+        positions = {key: i for i, (key, _) in enumerate(ordered)}
+        attached = enumerate(main.model_cards, self._window_start)
+        cards = {positions[old[i][0]]: card for i, card in self._card_cache.items()}
+        for i, card in attached:
+            main.model_grid_layout.removeWidget(card)
+            cards[positions[old[i][0]]] = card
+        for card in self._prepared_cards.values():
+            card.deleteLater()
+        self._prepared_cards.clear()
+        self._window_models = ordered
+        end = self._window_start + len(main.model_cards)
+        main.model_cards = []
+        for i in range(self._window_start, end):
+            card = cards.pop(i, None)
+            if card is None:
+                card = self._build_card(ordered[i][1], self._missing_status())
+            main.model_cards.append(card)
+            card.setParent(main.model_grid_container)
+            card.show()
+        for card in cards.values():
+            card.hide()
+        self._card_cache = OrderedDict(cards)
+        while len(self._card_cache) > LAZY_RENDER_BATCH_SIZE:
+            self._card_cache.popitem(last=False)[1].deleteLater()
+        if getattr(main, 'filtered_models_queue', None):
+            main.filtered_models_queue = ordered[main.rendered_count:]
+        main.relayout_model_cards()
+
     def filter_downloaded_models(self):
         """Filter downloaded models by search text and filters, with progressive rendering."""
         main = self.main_window
@@ -650,7 +689,7 @@ class DownloadedManager:
         main.rendered_count = 0
 
         try:
-            self._clear_grid(main.model_grid_layout)
+            clear_card_grid(main.model_grid_layout)
             main.model_cards = []
             main.scroll_area.verticalScrollBar().setValue(0)
         except Exception:
@@ -666,6 +705,9 @@ class DownloadedManager:
         )
 
         self.reset_card_window()
+        self._gallery_order = filtered_models
+        if getattr(main, 'connection_active', False) is True:
+            filtered_models = self._selected_first()
         self._window_models = filtered_models
         main.filtered_models_queue = filtered_models.copy()
         main.render_batch_size = RENDER_BATCH_SIZE

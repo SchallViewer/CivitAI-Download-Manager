@@ -3,7 +3,7 @@ import json
 from typing import Dict, List, Any, Optional
 from PyQt5.QtWidgets import QMessageBox
 from PyQt5.QtCore import QTimer, QThread, pyqtSignal, QObject
-from ui_components import ModelCard
+from ui_components import ModelCard, clear_card_grid
 from window_parts.model_utils import ModelDataUtils
 from window_parts.model_filter_utils import ModelFilterUtils
 
@@ -476,13 +476,7 @@ class SearchManager:
                     pass
             main.image_loader_threads = []
             
-            # Remove widgets from grid
-            while main.model_grid_layout.count():
-                child = main.model_grid_layout.takeAt(0)
-                if child and child.widget():
-                    child.widget().setParent(None)
-            
-            # Clear card list
+            clear_card_grid(main.model_grid_layout)
             main.model_cards = []
         except Exception as e:
             print(f"Error clearing model grid: {e}")

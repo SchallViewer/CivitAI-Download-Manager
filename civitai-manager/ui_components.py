@@ -150,6 +150,16 @@ def fit_showcase(pixmap, bounds):
     return pixmap.scaled(bounds, Qt.KeepAspectRatio, Qt.SmoothTransformation)
 
 
+def clear_card_grid(layout):
+    """Discard cards without letting queued Qt show events open separate windows."""
+    while layout.count():
+        item = layout.takeAt(0)
+        card = item.widget() if item else None
+        if card is not None:
+            card.hide()
+            card.deleteLater()
+
+
 class ModelCard(QFrame):
     clicked = pyqtSignal(object)
     

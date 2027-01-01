@@ -1,9 +1,9 @@
 <div>
-  <img src="screenshot.png" width="735" height="900"></img>
+  <img src="screenshot.png" width="1152" height="690"></img>
 </div>
 
 
-# CivitAI Download Manager v1.0.0
+# CivitAI Download Manager v1.1.0
 Desktop application for brownsing, downloading and managing Checkpoints, LoRA's and Embedding models from <a href=civitai.com> CivitAI </a> using public REST-API. <br>
 [CivitAI API Documentation](https://developer.civitai.com/docs/intro)
 
@@ -31,6 +31,29 @@ Everything is saved and being saved locally. The API Key is saved using **Window
 - Allows to view downloaded Models.
 - Fast loading of models.
 - Downloaded Models includes preview images.
+
+### Connect to local ComfyUI
+
+1. After updating, restart ComfyUI and reload the browser tab. Relaunch Manager with `run_new_style.bat` and open **Connection**.
+2. In a ComfyUI browser tab, open a workflow containing **CivitAI Manager - LoRA Stacker** or **CivitAI Manager - Load Checkpoint**. The stacker can also use a directly connected standard checkpoint loader.
+3. Type the **ComfyUI port** (default `8188`) or use **−** and **+** to change it by one. Click **Connect** and look for **Connected · In sync**. When several nodes match, select the intended node in ComfyUI.
+4. Click a card to open **Model Preview**. Use the square to add or remove a model. The stack accepts LoRA, DoRA, LoCon and LyCORIS. Change versions, rearrange rows or adjust their strengths. **Separate CLIP** unlocks independent strengths. Click **Active** to bypass a LoRA without removing it. Swap a connected checkpoint by choosing a different one.
+
+Scrolling leaves the port, versions and strengths unchanged. Click a version to open its list. Drag a strength from −2 to 2 or use **−** and **+** for 0.05 steps. To go outside that range, type any finite value and press Enter. Use a decimal point. For example, `.4` becomes `0.40`. Update both the node and Manager to sync values outside the drag range.
+
+The connection stays active when you switch Manager views. Click **Disconnect** to work locally. Changes apply to the open workflow. Save it in ComfyUI to keep them.
+
+- The open workflow supplies the initial selection. **Use workflow** discards conflicting local edits. **Send local** applies the pending selection to the current workflow. Review the target before sending.
+- If ComfyUI is unavailable, Manager retries automatically. Check the port, browser tab, and node installation. For missing or ambiguous files, check ComfyUI’s model paths and subfolders. LoRAs outside Manager's catalog appear by filename.
+- Sync uses a local WebSocket on `127.0.0.1`. It exchanges model paths, stack order, bypass states, strengths and the text of eligible connected prompt fields. It never transfers model files or queues a generation.
+
+### Model Preview and trigger words
+
+**Model Preview** floats above the Connection library and keeps the card layout intact. Use the arrow on its left edge to hide or restore it. Browse showcase images, tags, trigger words and the description, open the model on CivitAI, show its folder or add it to the stack. Model metadata is read-only here.
+
+Connect the stacker's `CLIP` output to **CLIP Text Encode**, then connect its output to **KSampler → positive**. Manager selects a single confirmed positive field automatically. If several fields qualify or the route is unclear, choose a field under **Prompt**. Check the node number before editing an unconfirmed field. Known negative and mixed branches are excluded.
+
+Trigger words found in the selected prompt appear in white on purple. Click a word to append it or click a highlighted word to remove all complete matches. Matching ignores case and treats punctuation literally. Editing the prompt in ComfyUI updates the highlights.
 
 ### Detail Panel
 - Include 5 showcase images by model version. (Available offline)
