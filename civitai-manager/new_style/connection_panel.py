@@ -1,16 +1,19 @@
 """Checkpoint and LoRA selection for the Connection gallery."""
+import math
+import sys
 from pathlib import Path
 
-from PyQt5.QtCore import QLocale, Qt, QUrl, pyqtSignal
+from PyQt5.QtCore import QSignalBlocker, Qt, QUrl, pyqtSignal
 from PyQt5.QtNetwork import QNetworkAccessManager, QNetworkRequest
-from PyQt5.QtGui import QPixmap
+from PyQt5.QtGui import QPixmap, QValidator
 from PyQt5.QtWidgets import (
     QComboBox, QDoubleSpinBox, QFrame, QHBoxLayout, QLabel, QPushButton,
     QScrollArea, QSizePolicy, QSlider, QVBoxLayout, QWidget,
 )
 
 from window_parts.model_labels import model_type
-from .connection_catalog import ConnectionCatalog
+from .connection_catalog import ConnectionCatalog, connection_kind
+from .connection_controls import IgnoreWheel, NumberEditor
 from .connection_sync import ConnectionSync
 from .explorer_style import CONTROLS, light_icon
 
@@ -28,10 +31,10 @@ QPushButton#remove, QPushButton#enabled {background: transparent; border: none; 
 QPushButton#remove:hover {background: #503238;}
 QPushButton#enabled {text-align: left; color: #b2b2b9;}
 QPushButton#enabled:checked {color: #71dfa7;}
-QComboBox, QDoubleSpinBox {color: #fafafa; background: #202024; border: 1px solid #505057;
+QComboBox, QDoubleSpinBox, QSpinBox {color: #fafafa; background: #202024; border: 1px solid #505057;
     border-radius: 4px; padding: 2px 5px; min-height: 21px; font: 12px 'Segoe UI';}
 QComboBox:disabled {color: #b9b9c4;}
-QDoubleSpinBox:focus, QComboBox:focus {border-color: #b48afe;}
+QDoubleSpinBox:focus, QSpinBox:focus, QComboBox:focus {border-color: #b48afe;}
 QPushButton#step {padding: 0; min-height: 23px; font: 16px 'Segoe UI';}
 QPushButton#step:hover {background: #574176;}
 QSlider::groove:horizontal {height: 5px; background: #48484f; border-radius: 2px;}
@@ -53,13 +56,6 @@ def downloaded_versions(model):
     return [(names.get(key) or f"Version {key}", key) for key in ids]
 
 
-class IgnoreWheel:
-    """Leave wheel events for the surrounding scroll area, even with focus."""
-
-    def wheelEvent(self, event):
-        event.ignore()
-
-
 class VersionSelector(IgnoreWheel, QComboBox):
     pass
 
@@ -71,16 +67,45 @@ class StrengthSlider(IgnoreWheel, QSlider):
 class StrengthValue(IgnoreWheel, QDoubleSpinBox):
     def __init__(self):
         super().__init__()
-        locale = QLocale.c()
-        locale.setNumberOptions(QLocale.RejectGroupSeparator)
-        self.setLocale(locale)
-        self.setRange(-2, 2)
+        # Qt rounds to this many decimal places even for programmatic updates.
+        # Keep its maximum precision and format common values separately.
+        self.setDecimals(323)
+        self.setRange(-sys.float_info.max, sys.float_info.max)
+        self.setFixedWidth(64)
         self.setSingleStep(0.05)
         self.setValue(1)
-        self.setButtonSymbols(QDoubleSpinBox.NoButtons)
-        self.setAlignment(Qt.AlignCenter)
-        self.setKeyboardTracking(False)
-        self.setToolTip("Enter a strength such as .4 or -0.25. Press Enter to apply.")
+        self.setToolTip("Drag between −2 and 2, or type a finite strength and press Enter.")
+
+    def validate(self, text, pos):
+        try:
+            valid = math.isfinite(float(text))
+        except ValueError:
+            valid = False
+        return (QValidator.Acceptable if valid else QValidator.Intermediate), text, pos
+
+    def valueFromText(self, text):
+        return float(text)
+
+    def setValue(self, value):
+        # Qt's fixed-decimal setValue loses subnormal doubles. The text
+        # conversion path preserves the same value as direct keyboard entry.
+        if 0 < abs(value) < sys.float_info.min:
+            self.lineEdit().setText(str(value))
+            self.interpretText()
+        else:
+            super().setValue(value)
+
+    def textFromValue(self, value):
+        if abs(value) < 10000 and round(value, 2) == value:
+            return f"{value:.2f}"
+        return str(value)
+
+    def stepBy(self, steps):
+        # Only typed values may go beyond the normal range.
+        current = self.value()
+        value = round(current + steps * self.singleStep(), 10)
+        lower, upper = min(-2, current), max(2, current)
+        self.setValue(max(lower, min(upper, value)))
 
 
 class Strength(QWidget):
@@ -96,23 +121,17 @@ class Strength(QWidget):
         self.value = StrengthValue()
         self.value.setAccessibleName(title + " strength")
         self.slider.valueChanged.connect(lambda n: self.value.setValue(n / 100))
-        self.value.valueChanged.connect(lambda n: self.slider.setValue(round(n * 100)))
+        self.value.valueChanged.connect(self._position_slider)
         label = QLabel(title)
         label.setMinimumWidth(42)
         layout.addWidget(label)
         layout.addWidget(self.slider, 1)
-        layout.addWidget(self._step_button("−", "Decrease " + title, self.value.stepDown))
-        layout.addWidget(self.value)
-        layout.addWidget(self._step_button("+", "Increase " + title, self.value.stepUp))
+        layout.addWidget(NumberEditor(self.value, title + " strength"))
 
-    @staticmethod
-    def _step_button(symbol, label, step):
-        button = QPushButton(symbol, objectName="step")
-        button.setFixedWidth(25)
-        button.setAccessibleName(label + " strength")
-        button.setToolTip(label + " strength by 0.05")
-        button.clicked.connect(step)
-        return button
+    def _position_slider(self, value):
+        # Pin the thumb without writing its clamped value back to the field.
+        with QSignalBlocker(self.slider):
+            self.slider.setValue(round(max(-2, min(2, value)) * 100))
 
 
 class ResourceRow(QFrame):
@@ -259,6 +278,7 @@ class ResourceRow(QFrame):
 
 class ConnectionPanel(QWidget):
     selection_changed = pyqtSignal()
+    version_changed = pyqtSignal()
     browse = pyqtSignal(str)
 
     def __init__(self, db):
@@ -383,6 +403,7 @@ class ConnectionPanel(QWidget):
         row.removed.connect(lambda: self._remove(row))
         kind = "loras" if is_lora else "checkpoint"
         row.version.currentIndexChanged.connect(lambda: self._edit(kind))
+        row.version.currentIndexChanged.connect(lambda: self.version_changed.emit())
         if is_lora:
             row.changed.connect(lambda: self._edit(kind, refresh=True))
             row.model.value.valueChanged.connect(lambda: self._edit(kind))
@@ -457,9 +478,9 @@ class ConnectionPanel(QWidget):
             self._applying = False
 
     def select(self, model):
-        kind = model_type(model).casefold()
-        if kind not in ("checkpoint", "lora"):
-            return "Connection supports checkpoints and LoRAs."
+        kind = connection_kind(model_type(model))
+        if not kind:
+            return "Connection supports checkpoints and LoRAs, including DoRA, LoCon and LyCORIS."
         key = model_key(model)
         versions = downloaded_versions(model)
         if not key or not versions:
