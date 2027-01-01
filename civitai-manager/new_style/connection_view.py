@@ -3,12 +3,20 @@
 
 from PyQt5.QtGui import QIcon, QTransform
 
+from .connection_catalog import connection_kind
+from .preview_overlay import PreviewOverlay
 from .explorer_style import light_icon
 
 
 class ConnectionViewMixin:
     connection_active = False
     _connection_collapsed = False
+    preview_overlay = None
+
+    def _preview_model(self, model):
+        if self.preview_overlay is None:
+            self.preview_overlay = PreviewOverlay(self)
+        self.preview_overlay.open_model(model)
 
     def _toggle_connection_panel(self):
         self._connection_collapsed = not self._connection_collapsed
@@ -56,6 +64,8 @@ class ConnectionViewMixin:
             return
 
         self.connection_active = False
+        if self.preview_overlay is not None:
+            self.preview_overlay.dismiss()
         self.connection_panel.hide()
         self.connection_toggle.hide()
         self._sync_connection_cards()
@@ -92,7 +102,7 @@ class ConnectionViewMixin:
     def _browse_resources(self, kind):
         combo = self.model_type_combo
         items = combo.get_items()
-        matching = [value for _, value in items if str(value).casefold() == kind.casefold()]
+        matching = [value for _, value in items if connection_kind(value) == kind.casefold()]
         if not matching:
             self.status_bar.showMessage(f"No downloaded {kind} models found.", 4000)
             return
@@ -106,7 +116,8 @@ class ConnectionViewMixin:
         current = self.current_model or {}
         if self.connection_active:
             current = card.model_data if self.connection_panel.is_active(card.model_data) else {}
-        card.sync_selection(current, self.connection_panel.unselect if self.connection_active else None)
+        card.sync_selection(current, self.connection_panel.unselect if self.connection_active else None,
+                            self._preview_model if self.connection_active else None)
 
     def _sync_connection_cards(self):
         self.downloaded_manager.refresh_connection_order()
