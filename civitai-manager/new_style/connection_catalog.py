@@ -4,6 +4,16 @@ from collections import defaultdict
 from pathlib import PureWindowsPath
 
 
+def connection_kind(model_type):
+    """Return the workflow target for a local model, keeping its catalog type intact."""
+    kind = str(model_type).strip().casefold()
+    if kind in {"lora", "dora", "locon", "lycoris"}:
+        return "lora"
+    if kind == "checkpoint":
+        return "checkpoint"
+    return None
+
+
 def path_parts(path):
     return tuple(part.casefold() for part in PureWindowsPath(path).parts)
 
@@ -19,13 +29,13 @@ class ConnectionCatalog:
         self.by_filename.clear()
         # The history is newest first. Only index local paths, never a download URL.
         for item in self.db.get_download_history():
-            kind = (item.get("model_type") or "").casefold()
+            kind = connection_kind(item.get("model_type"))
             path = item.get("file_path")
-            if item.get("status") != "Completed" or kind not in {"lora", "checkpoint"} or not path:
+            if item.get("status") != "Completed" or not kind or not path:
                 continue
             key, version = str(item["model_id"]), str(item["version_id"])
             model = self.models.setdefault(key, {
-                "id": key, "type": kind, "name": item["model_name"],
+                "id": key, "type": item["model_type"], "name": item["model_name"],
                 "versions": [], "_downloaded_versions": [],
             })
             if version not in model["_downloaded_versions"]:
