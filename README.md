@@ -31,7 +31,7 @@ Everything is saved and being saved locally. The API Key is saved using **Window
 <div>
   <img src="screenshot-downloaded-explorer.png" alt="Downloaded Model Explorer highlighting name search, model type, base model and tag filters, and sort order." width = "600" height="400">
 </div>
-
+<br>
 - Saves metadata into Sqlite3 database.
 - Allows to view downloaded Models.
 - Downloaded Models includes preview images.
@@ -42,7 +42,7 @@ Everything is saved and being saved locally. The API Key is saved using **Window
   <img src="screenshot-connection.png" alt="The Connection button in CivitAI Download Manager opens the view for syncing with ComfyUI workflows."
   width = "580" height = "200">
 </div>
-
+<br>
 CivitAI Download Manager works with the [CivitAI Manager for ComfyUI](https://github.com/SchallViewer/CivitAI-Manager-ComfyUI-Node) custom nodes. Install them in ComfyUI to sync checkpoints, LoRA stacks, and supported prompt fields with your open workflow.
 
 1. After updating, restart ComfyUI and reload the browser tab. Relaunch Manager with `run_new_style.bat` and open **Connection**.
@@ -71,7 +71,7 @@ Trigger words found in the selected prompt appear in white on purple. Click a wo
 <div>
   <img src="screenshot-model-details.png" alt="Model details highlighting the showcase carousel, available versions, trigger words and Copy button, and buttons to open the CivitAI page or local folder." width="600" height="600">
 </div>
-
+<br>
 - Include 5 showcase images by model version. (Available offline)
 - Preview Model ID, Creator, Model type tag, Category tag, Basemodel tag.  (Available offline)
 - Button to open model details on CivitAI website. (Available offline)
@@ -99,7 +99,7 @@ Trigger words found in the selected prompt appear in white on purple. Click a wo
 
 1. **Download** the release package below or **clone repository**
 2. **Extract** to your preferred location
-3. **Double-click** `run_new_style.bat` to launch
+3. **Double-click** `run.bat` to launch
 4. **Add your CivitAI API key** in Settings
 
 ### Optional interface
