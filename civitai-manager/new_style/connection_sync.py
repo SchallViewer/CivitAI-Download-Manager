@@ -1,18 +1,30 @@
 """Local, opt-in synchronization of Manager's selection with the active ComfyUI workflow."""
 
 import json
+import math
 from uuid import uuid4
 
-from PyQt5.QtCore import QTimer, QUrl, Qt
+from PyQt5.QtCore import QTimer, QUrl, Qt, pyqtSignal
 from PyQt5.QtNetwork import QAbstractSocket, QNetworkProxy
 from PyQt5.QtWebSockets import QWebSocket
 from PyQt5.QtWidgets import (
-    QHBoxLayout, QLabel, QPushButton, QSizePolicy, QSpinBox, QVBoxLayout, QWidget,
+    QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget,
 )
+
+from .connection_controls import NumberEditor, PortValue
 
 
 TARGETS = ("checkpoint", "loras")
 LIMIT = 1024 * 1024
+
+
+def valid_strength(value, state):
+    if type(value) not in (float, int):
+        return False
+    try:
+        return math.isfinite(value) and (state.get("manualStrengths") is True or -2 <= value <= 2)
+    except OverflowError:
+        return False
 
 
 def valid_state(state):
@@ -25,16 +37,26 @@ def valid_state(state):
         return False
     if state["checkpoint"] is not None and not filename(state["checkpoint"]):
         return False
+    prompts = state.get("prompts", [])
+    if not isinstance(prompts, list) or not all(
+        isinstance(item, dict) and item.get("polarity") in ("positive", "unknown")
+        and all(isinstance(item.get(k), str) for k in ("id", "title", "text"))
+        for item in prompts
+    ):
+        return False
     rows = state["loras"]
     return rows is None or isinstance(rows, list) and all(
         isinstance(row, dict) and filename(row.get("name")) and isinstance(row.get("enabled"), bool)
-        and all(type(row.get(k)) in (float, int) and -2 <= row[k] <= 2 for k in ("model", "clip"))
+        and all(valid_strength(row.get(k), state) for k in ("model", "clip"))
         for row in rows
     )
 
 
 class ConnectionSync(QWidget):
     """One pending write at a time. Changes during a write wait for its acknowledged revision."""
+
+    prompts_changed = pyqtSignal()
+    prompt_error = pyqtSignal(str)
 
     def __init__(self, panel):
         super().__init__(panel)
@@ -63,9 +85,9 @@ class ConnectionSync(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         line = QHBoxLayout()
         line.addWidget(QLabel("ComfyUI port"))
-        self.port = QSpinBox(minimum=1, maximum=65535, value=8188)
-        self.port.setAccessibleName("Local ComfyUI port")
-        line.addWidget(self.port)
+        self.port = PortValue()
+        self.port_editor = NumberEditor(self.port, "ComfyUI port")
+        line.addWidget(self.port_editor)
         line.addStretch()
         self.toggle = QPushButton("Connect", checkable=True)
         self.toggle.toggled.connect(self._toggle)
@@ -97,7 +119,7 @@ class ConnectionSync(QWidget):
         self.status.setToolTip(message)
 
     def _toggle(self, connect):
-        self.port.setEnabled(not connect)
+        self.port_editor.setEnabled(not connect)
         self.toggle.setText("Disconnect" if connect else "Connect")
         if connect:
             self.delay = 1
@@ -122,6 +144,7 @@ class ConnectionSync(QWidget):
             self.dirty.update(self.pending[1])
             self.pending = None
         self.conflict = ""
+        self.prompts_changed.emit()
         self.resolve.hide()
         if self.panel.checkpoint:
             self.panel.checkpoint.remove.show()
@@ -157,6 +180,9 @@ class ConnectionSync(QWidget):
             for kind in self.dirty.copy():
                 if self.has_target(kind):
                     value = self.panel.snapshot(kind)
+                    if kind == "loras" and any(not valid_strength(row[k], self.state)
+                                               for row in value for k in ("model", "clip")):
+                        raise ValueError("Update the ComfyUI node for strengths outside −2 to 2.")
                     if value == self.state[kind]:
                         self.dirty.discard(kind)
                     elif value is not None:
@@ -167,15 +193,32 @@ class ConnectionSync(QWidget):
         if not changes:
             self._report()
             return
+        self._send(changes)
+
+    def send_prompt(self, target_id, text):
+        if not self.state or self.pending or self.conflict:
+            self.prompt_error.emit("Wait for the current selection to sync, then try again.")
+            return
+        if not any(item["id"] == target_id for item in self.state.get("prompts", [])):
+            self.prompt_error.emit("Select a connected CLIP text encoder.")
+            return
+        self._send({"prompt": {"id": target_id, "text": text}})
+
+    def _send(self, changes):
         key = uuid4().hex
         message = json.dumps(dict(v=1, type="set", id=key, base=self.state["rev"], **changes))
         if len(message) > LIMIT:
-            self._conflict("Selection too large to send. Remove some LoRAs.")
+            if "prompt" in changes:
+                self.prompt_error.emit("Prompt is too long to send.")
+            else:
+                self._conflict("Selection too large to send. Remove some LoRAs.")
             return
         if self.socket.state() != QAbstractSocket.ConnectedState or self.socket.sendTextMessage(message) <= 0:
             self._lost("Could not send changes")
             return
-        self.pending = key, set(changes)
+        # Prompt edits apply to this revision only. Never replay one on a
+        # different graph after a reconnect or a conflicting user edit.
+        self.pending = key, set(changes).intersection(TARGETS)
         self.dirty.difference_update(changes)
         self.timeout.start()
         self.show_status("Sending changes…")
@@ -203,9 +246,13 @@ class ConnectionSync(QWidget):
         elif kind == "error":
             if self.pending:
                 self.timeout.stop()
-                self.dirty.update(self.pending[1])
+                _, parts = self.pending
                 self.pending = None
-                self._conflict(message or "ComfyUI rejected the changes.")
+                if parts:
+                    self.dirty.update(parts)
+                    self._conflict(message or "ComfyUI rejected the changes.")
+                else:
+                    self.prompt_error.emit(message or "ComfyUI rejected the trigger change.")
             else:
                 self.show_status(message or "ComfyUI reported an error.", "warning")
         elif kind == "state" and valid_state(event):
@@ -223,9 +270,11 @@ class ConnectionSync(QWidget):
             self.pending = None
             if event.get("ack") == key:
                 acknowledged = parts
-            else:
+            elif parts:
                 self.dirty.update(parts)
                 self.conflict = "Workflow changed during sync."
+            else:
+                self.prompt_error.emit("The prompt changed in ComfyUI. Review it and try again.")
         updates = {}
         for kind in TARGETS:
             if not self.has_target(kind):
@@ -240,6 +289,7 @@ class ConnectionSync(QWidget):
             self.panel.apply_workflow(updates)
         if self.panel.checkpoint:
             self.panel.checkpoint.remove.setVisible(not self.has_target("checkpoint"))
+        self.prompts_changed.emit()
         if self.conflict and not any(self.has_target(k) for k in self.dirty):
             self.conflict = ""
             self.resolve.hide()
