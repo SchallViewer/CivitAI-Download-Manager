@@ -27,12 +27,24 @@ Everything is saved and being saved locally. The API Key is saved using **Window
 - Add showcase images for each model.
 
 ### Downloaded Model Explorer
+
+<div>
+  <img src="screenshot-downloaded-explorer.png" alt="Downloaded Model Explorer highlighting name search, model type, base model and tag filters, and sort order." width = "600" height="400">
+</div>
+<br>
 - Saves metadata into Sqlite3 database.
 - Allows to view downloaded Models.
 - Fast loading of models.
 - Downloaded Models includes preview images.
 
 ### Connect to local ComfyUI
+
+<div>
+  <img src="screenshot-connection.png" alt="The Connection button in CivitAI Download Manager opens the view for syncing with ComfyUI workflows."
+  width = "580" height = "200">
+</div>
+<br>
+CivitAI Download Manager works with the [CivitAI Manager for ComfyUI](https://github.com/SchallViewer/CivitAI-Manager-ComfyUI-Node) custom nodes. Install them in ComfyUI to sync checkpoints, LoRA stacks, and supported prompt fields with your open workflow.
 
 1. After updating, restart ComfyUI and reload the browser tab. Relaunch Manager with `run_new_style.bat` and open **Connection**.
 2. In a ComfyUI browser tab, open a workflow containing **CivitAI Manager - LoRA Stacker** or **CivitAI Manager - Load Checkpoint**. The stacker can also use a directly connected standard checkpoint loader.
@@ -56,6 +68,11 @@ Connect the stacker's `CLIP` output to **CLIP Text Encode**, then connect its ou
 Trigger words found in the selected prompt appear in white on purple. Click a word to append it or click a highlighted word to remove all complete matches. Matching ignores case and treats punctuation literally. Editing the prompt in ComfyUI updates the highlights.
 
 ### Detail Panel
+
+<div>
+  <img src="screenshot-model-details.png" alt="Model details highlighting the showcase carousel, available versions, trigger words and Copy button, and buttons to open the CivitAI page or local folder." width="600" height="600">
+</div>
+<br>
 - Include 5 showcase images by model version. (Available offline)
 - Preview Model ID, Creator, Model type tag, Category tag, Basemodel tag.  (Available offline)
 - Button to open model details on CivitAI website. (Available offline)
