@@ -1,5 +1,5 @@
 # settings_mixin.py
-from PyQt5.QtWidgets import QMessageBox, QDialog
+from PyQt5.QtWidgets import QMessageBox
 from settings_dialog import SettingsDialog
 from api import CivitaiAPI
 
@@ -10,18 +10,9 @@ class SettingsMixin:
             QMessageBox.warning(
                 self,
                 "API Key Unavailable",
-                "Cannot read Windows Credential Manager. Check access and restart the application. "
+                "Cannot read Windows Credential Manager. You can still use public models. "
                 "Your saved API key has not been changed.",
             )
-            return
-        QMessageBox.warning(
-            self,
-            "API Key Required",
-            "A Civitai API key is required to access model data.\n\n"
-            "Please go to Settings > API Configuration to add your API key.",
-            QMessageBox.Ok,
-        )
-        self.open_settings()
 
     def open_settings(self):
         dialog = SettingsDialog(self.settings_manager, self)

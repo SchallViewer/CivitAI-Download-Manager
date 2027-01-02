@@ -52,18 +52,7 @@ class ModelRecoveryManager:
             )
             return
             
-        # Get API key
         api_key = main.settings_manager.get('api_key')
-        if not api_key:
-            reply = QMessageBox.question(
-                main,
-                "No API Key",
-                "No CivitAI API key found. Recovery may have limited functionality.\n\nDo you want to continue anyway?",
-                QMessageBox.Yes | QMessageBox.No,
-                QMessageBox.No
-            )
-            if reply != QMessageBox.Yes:
-                return
         
         # Show progress dialog and start recovery
         progress_dialog = RecoveryProgressDialog(

@@ -73,7 +73,7 @@ class SettingsDialog(QDialog):
             }}
         """)
         api_row.addWidget(self.manage_api_key_button)
-        api_layout.addRow("API Key:", api_row)
+        api_layout.addRow("API Key (optional):", api_row)
 
 
         self.refresh_api_key_status()

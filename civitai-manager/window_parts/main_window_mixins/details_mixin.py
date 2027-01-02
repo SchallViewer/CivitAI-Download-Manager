@@ -634,14 +634,11 @@ class DetailsMixin:
                 self._expected_details_mode = None
 
             self.details_image_attempts = set()
-            headers = self.api.headers if hasattr(self, 'api') else None
             try:
                 self._expected_details_image = url
             except Exception:
                 self._expected_details_image = None
-            thread = ImageLoaderThread(
-                url, self._expected_details_generation, headers=headers
-            )
+            thread = ImageLoaderThread(url, self._expected_details_generation)
             thread.image_loaded.connect(self.set_details_image)
             thread.start()
             self.image_loader_threads.append(thread)
@@ -697,7 +694,6 @@ class DetailsMixin:
                             if candidate and (not _is_video(candidate)) and candidate not in tried:
                                 try:
                                     tried.add(candidate)
-                                    headers = self.api.headers if hasattr(self, 'api') else None
                                     try:
                                         self._details_image_generation = int(getattr(self, '_details_image_generation', 0)) + 1
                                         self._expected_details_generation = self._details_image_generation
@@ -708,7 +704,6 @@ class DetailsMixin:
                                     thread = ImageLoaderThread(
                                         candidate,
                                         self._expected_details_generation,
-                                        headers=headers,
                                     )
                                     thread.image_loaded.connect(self.set_details_image)
                                     thread.start()

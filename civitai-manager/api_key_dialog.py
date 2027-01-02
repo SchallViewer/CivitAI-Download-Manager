@@ -70,12 +70,12 @@ class ApiKeyDialog(QDialog):
         if self.settings_manager.has_api_key():
             self.status_label.setText("An API key is currently configured.")
         else:
-            self.status_label.setText("There is no API key is currently configured.")
+            self.status_label.setText("No key configured. Public models are available without one.")
 
     def save_api_key(self):
         value = self.api_key_input.text().strip()
         if not value:
-            QMessageBox.warning(self, "Missing API Key", "Please enter an API key.")
+            self.reject()
             return
 
         try:

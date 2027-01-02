@@ -188,7 +188,7 @@ class CompleteWiper:
         print("\nNote: Downloaded model files have been preserved.")
         print("\nYou can now:")
         print("- Run the application to start with clean settings")
-        print("- Reconfigure your API key and preferences")
+        print("- Reconfigure your preferences and optional API key")
         print("- Re-download metadata for existing models if needed")
     
     def wipe_all(self):

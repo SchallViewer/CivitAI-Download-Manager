@@ -42,7 +42,10 @@ class SearchMixin:
         except Exception as e:
             print(f"Error fetching model by id {model_id}:", e)
             self.right_panel.setCurrentIndex(0)
-            self.model_name.setText(f"No model found using ID {model_id}")
+            if getattr(getattr(e, "response", None), "status_code", None) == 401:
+                self.model_name.setText(str(e))
+            else:
+                self.model_name.setText(f"No model found using ID {model_id}")
             self.model_creator.setText("")
             self.downloads_count.setText("0")
             self.ratings_count.setText("0")

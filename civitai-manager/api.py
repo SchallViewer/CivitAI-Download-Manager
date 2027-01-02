@@ -5,9 +5,25 @@ from constants import API_BASE_URL
 
 class CivitaiAPI:
     def __init__(self, api_key=None):
-        self.api_key = api_key
-        self.headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+        self.api_key = (api_key or "").strip()
         self.base_url = API_BASE_URL
+
+    def get(self, url, **kwargs):
+        """Try anonymously first. Download URLs can point outside Civitai."""
+        response = requests.get(url, **kwargs)
+        if response.status_code != 401 or not url.lower().startswith("https://civitai.com/"):
+            return response
+
+        if self.api_key:
+            response.close()
+            response = requests.get(url, headers={"Authorization": f"Bearer {self.api_key}"}, **kwargs)
+        if response.status_code == 401:
+            response.close()
+            raise requests.HTTPError(
+                "Civitai requires authentication (401). Add or check your API key in Settings.",
+                response=response,
+            )
+        return response
     
     def search_models(self, query="", model_type=None, base_model=None, nsfw=False, sort=None, period=None, limit=20, page=1, cursor=None, timeout=30):
         # Build params only with non-empty values to avoid sending empty keys
@@ -75,7 +91,7 @@ class CivitaiAPI:
         url = f"{self.base_url}/models"
         # Prepare a full URL for debugging (shows encoded query params)
         try:
-            prep = requests.Request('GET', url, params=params, headers=self.headers).prepare()
+            prep = requests.Request('GET', url, params=params).prepare()
             full_url = prep.url
         except Exception:
             full_url = url
@@ -85,7 +101,7 @@ class CivitaiAPI:
         print(f"CivitaiAPI.search_models -> Params: {params}")
         logging.debug("CivitaiAPI.search_models -> URL: %s, params: %s", url, params)
 
-        response = requests.get(url, params=params, headers=self.headers, timeout=timeout)
+        response = self.get(url, params=params, timeout=timeout)
         try:
             response.raise_for_status()
             data = response.json()
@@ -124,10 +140,9 @@ class CivitaiAPI:
             "limit": limit,
             "sort": "Most Downloaded"
         }
-        response = requests.get(
+        response = self.get(
             f"{self.base_url}/models",
             params=params,
-            headers=self.headers,
             timeout=30,
         )
         response.raise_for_status()
@@ -135,9 +150,8 @@ class CivitaiAPI:
     
     def get_model_details(self, model_id, timeout=30):
         model_id = self._positive_id(model_id, "model_id")
-        response = requests.get(
+        response = self.get(
             f"{self.base_url}/models/{model_id}",
-            headers=self.headers,
             timeout=timeout,
         )
         response.raise_for_status()
@@ -145,9 +159,8 @@ class CivitaiAPI:
     
     def get_model_version(self, version_id):
         version_id = self._positive_id(version_id, "version_id")
-        response = requests.get(
+        response = self.get(
             f"{self.base_url}/model-versions/{version_id}",
-            headers=self.headers,
             timeout=30,
         )
         response.raise_for_status()
@@ -157,9 +170,8 @@ class CivitaiAPI:
         if not file_hash:
             raise ValueError("file_hash must not be empty")
         path_hash = quote(str(file_hash), safe="")
-        response = requests.get(
+        response = self.get(
             f"{self.base_url}/model-versions/by-hash/{path_hash}",
-            headers=self.headers,
             timeout=timeout,
         )
         response.raise_for_status()

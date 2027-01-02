@@ -6,7 +6,7 @@ from ui_components import ModelCard
 
 
 class ImageMixin:
-    def _start_card_image_load(self, card, image_url, headers):
+    def _start_card_image_load(self, card, image_url):
         request_id = object()
         targets = getattr(self, '_card_image_request_targets', None)
         if targets is None:
@@ -15,20 +15,19 @@ class ImageMixin:
         card.destroyed.connect(
             lambda _object=None, key=request_id: targets.pop(key, None)
         )
-        thread = ImageLoaderThread(image_url, request_id, headers=headers)
+        thread = ImageLoaderThread(image_url, request_id)
         thread.image_loaded.connect(self.set_card_image)
         thread.start()
         self.image_loader_threads.append(thread)
 
     def load_model_image(self, card, image_url):
-        headers = self.api.headers if hasattr(self, 'api') else None
         generation = int(getattr(self, '_ui_generation', 0))
         try:
             setattr(card, '_expected_image_url', image_url)
             setattr(card, '_image_request_generation', generation)
         except Exception:
             pass
-        self._start_card_image_load(card, image_url, headers)
+        self._start_card_image_load(card, image_url)
 
     def set_card_image(self, url, data_bytes, request_id):
         try:
@@ -86,13 +85,12 @@ class ImageMixin:
                     for cand in candidates:
                         try:
                             tried.add(cand)
-                            headers = self.api.headers if hasattr(self, 'api') else None
                             try:
                                 setattr(card, '_expected_image_url', cand)
                                 setattr(card, '_image_request_generation', int(getattr(self, '_ui_generation', 0)))
                             except Exception:
                                 pass
-                            self._start_card_image_load(card, cand, headers)
+                            self._start_card_image_load(card, cand)
                             return
                         except Exception:
                             continue
