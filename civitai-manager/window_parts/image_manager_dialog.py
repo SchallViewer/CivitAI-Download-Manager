@@ -250,10 +250,9 @@ class ImageManagerDialog(QDialog):
             label.setPixmap(fit_showcase(pixmap, label.size()))
             return
         label.setText("No preview")
-        headers = getattr(getattr(self.host, "api", None), "headers", None)
         request_id = object()
         self._preview_targets[request_id] = label
-        thread = ImageLoaderThread(source, request_id, headers=headers)
+        thread = ImageLoaderThread(source, request_id)
         thread.image_loaded.connect(self._set_preview)
         thread.start()
         self._threads.append(thread)

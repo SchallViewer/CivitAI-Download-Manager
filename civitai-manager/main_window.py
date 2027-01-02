@@ -111,8 +111,7 @@ class MainWindow(
             # keep conservative default: do not auto-load models
             pass
 
-        # Check API key and show warning if needed
-        if not self.api_key:
+        if getattr(self.settings_manager, "credential_error", False):
             QTimer.singleShot(500, self.show_api_key_warning)
         
         # Create a tray icon for notifications

@@ -16,7 +16,7 @@ from .worker import RecoveryWorker
 class RecoveryProgressDialog(QDialog):
     """Progress dialog for model recovery"""
     
-    def __init__(self, download_folders, db_manager, api_key, settings_manager=None, parent=None):
+    def __init__(self, download_folders, db_manager, api_key=None, settings_manager=None, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Model Recovery")
         self.setModal(True)

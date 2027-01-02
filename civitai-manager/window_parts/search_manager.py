@@ -1,7 +1,6 @@
 # search_manager.py - Search and navigation functionality
 import json
 from typing import Dict, List, Any, Optional
-from PyQt5.QtWidgets import QMessageBox
 from PyQt5.QtCore import QTimer, QThread, pyqtSignal, QObject
 from ui_components import ModelCard, clear_card_grid
 from window_parts.model_utils import ModelDataUtils
@@ -191,14 +190,6 @@ class SearchManager:
     def search_models(self):
         """Trigger model search with current filters."""
         main = self.main_window
-        if not main.api_key:
-            QMessageBox.warning(
-                main,
-                "API Key Required",
-                "Please set your Civitai API key in settings before searching.",
-                QMessageBox.Ok
-            )
-            return
         
         # Stop any ongoing rendering
         self.progressive_renderer.stop_rendering()
@@ -226,7 +217,7 @@ class SearchManager:
     def load_models(self):
         """Load models from API with current search parameters."""
         main = self.main_window
-        if not main.api_key or not main.model_has_more:
+        if not main.model_has_more:
             return
         
         # Prevent multiple simultaneous requests

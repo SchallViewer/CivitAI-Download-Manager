@@ -8,7 +8,7 @@ Desktop application for brownsing, downloading and managing Checkpoints, LoRA's 
 [CivitAI API Documentation](https://developer.civitai.com/docs/intro)
 
 The main focus of this project is to make a way to manage and visualize your models, keeping their trigger words and useful descriptions. 
-Everything is saved and being saved locally. The API Key is saved using **Windows Credential Manager**, and is used to interact with the site (Some models requires the user to be logged before downloading). 
+The Civitai API key is **optional**. You can search, recover and download public models without one. For restricted models, add a key in Settings. The app stores it in **Windows Credential Manager** and retries a Civitai request once with the key after an HTTP 401 response.
 
 
 ## Features
@@ -101,7 +101,7 @@ Trigger words found in the selected prompt appear in white on purple. Click a wo
 1. **Download** the release package below or **clone repository**
 2. **Extract** to your preferred location
 3. **Double-click** `run.bat` to launch
-4. **Add your CivitAI API key** in Settings
+4. Search for models. If a model requires authentication, add your key in **Settings → Manage API Key**.
 
 ### Optional interface
 

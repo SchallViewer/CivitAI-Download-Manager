@@ -29,11 +29,10 @@ class ImageLoaderThread(QThread):
     """
     image_loaded = pyqtSignal(object, object, object)
 
-    def __init__(self, url, request_id, headers=None):
+    def __init__(self, url, request_id):
         super().__init__()
         self.url = url
         self.request_id = request_id
-        self.headers = headers or {}
 
     def run(self):
         try:
@@ -51,8 +50,7 @@ class ImageLoaderThread(QThread):
                 print(f"Unsupported image source: {self.url}")
                 return
 
-            headers = dict(self.headers or {})
-            headers.setdefault("User-Agent", "CivitaiDownloadManager/1.0")
+            headers = {"User-Agent": "CivitaiDownloadManager/1.0"}
             resp = requests.get(self.url, headers=headers, timeout=15)
             if resp.status_code == 200:
                 self.image_loaded.emit(self.url, resp.content, self.request_id)

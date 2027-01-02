@@ -4,6 +4,7 @@ import math
 import tempfile
 from PyQt5.QtCore import QObject, pyqtSignal, QRunnable, QThreadPool, QTimer, Qt
 from PyQt5.QtGui import QImage
+from api import CivitaiAPI
 from image_storage import get_model_images_dir
 
 try:
@@ -284,8 +285,7 @@ class DownloadTask(QRunnable):
                 raise FileExistsError(f"Destination already exists: {self.save_path}")
 
             print(f"DownloadTask.run: starting download '{self.file_name}' from {self.url}")
-            headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
-            response = requests.get(self.url, headers=headers, stream=True, timeout=30)
+            response = CivitaiAPI(self.api_key).get(self.url, stream=True, timeout=30)
             response.raise_for_status()
             
             total_size = int(response.headers.get('content-length', 0))

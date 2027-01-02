@@ -13,11 +13,10 @@ class RecoveryWorker(RecoveryModelMixin, RecoveryImageMixin, RecoveryRunMixin, Q
     model_processed = pyqtSignal(str, str, str)
     recovery_finished = pyqtSignal(dict)
 
-    def __init__(self, download_folder, db_manager, api_key, settings_manager=None):
+    def __init__(self, download_folder, db_manager, api_key=None, settings_manager=None):
         super().__init__()
         self.download_folders = [download_folder] if isinstance(download_folder, str) else list(download_folder or [])
         self.db_manager = db_manager
-        self.api_key = api_key
         self.api = CivitaiAPI(api_key=api_key)
         self.settings_manager = settings_manager
         self.is_cancelled = False
